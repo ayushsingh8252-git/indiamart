@@ -1,0 +1,10 @@
+{
+  "app.name": "LeadLocker",
+  "app.description": "Reply to every IndiaMART lead, quote and payment on WhatsApp.",
+  "language.switch": "हिन्दी",
+  "status.ok.title": "LeadLocker is running",
+  "status.ok.body": "Everything is connected. Sign up is coming next.",
+  "status.error.title": "We can't connect right now",
+  "status.error.body": "Please wait a minute and try again.",
+  "status.retry": "Try again"
+}

@@ -1,0 +1,33 @@
+import base64
+from functools import lru_cache
+
+from pydantic import Field, field_validator
+from pydantic_settings import BaseSettings
+
+
+class Settings(BaseSettings):
+    """Read from environment variables. Startup fails if a required one is missing or unusable."""
+
+    # Validation errors reach the logs, so they must not echo secret values
+    model_config = {"extra": "ignore", "hide_input_in_errors": True}
+
+    database_url: str = Field(min_length=1)
+    redis_url: str = Field(min_length=1)
+    jwt_secret: str = Field(min_length=32)
+    fernet_key: str
+
+    @field_validator("fernet_key")
+    @classmethod
+    def check_fernet_key(cls, value: str) -> str:
+        try:
+            valid = len(base64.urlsafe_b64decode(value)) == 32
+        except ValueError:
+            valid = False
+        if not valid:
+            raise ValueError("FERNET_KEY must be 32 bytes in url-safe base64")
+        return value
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()

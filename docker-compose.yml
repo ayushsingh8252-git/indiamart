@@ -1,0 +1,93 @@
+name: leadlocker
+
+services:
+  postgres:
+    image: postgres:15-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: leadlocker
+      POSTGRES_DB: leadlocker
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U leadlocker -d leadlocker"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    mem_limit: 768m
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    # Scheduled jobs live here, so persist them and never evict them
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "128mb", "--maxmemory-policy", "noeviction"]
+    volumes: [redisdata:/data]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    mem_limit: 256m
+
+  api:
+    image: leadlocker-backend
+    build:
+      context: ./backend
+      target: ${BUILD_TARGET:-prod}
+    restart: unless-stopped
+    env_file: .env
+    command: ["sh", "-c", "alembic upgrade head && exec uvicorn app.main:app --host 0.0.0.0 --port 8000"]
+    ports: ["127.0.0.1:${API_PORT:-8000}:8000"]
+    volumes: [uploads:/var/leadlocker/uploads]
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/health', timeout=5)"]
+      interval: 15s
+      timeout: 6s
+      retries: 5
+      start_period: 30s
+      start_interval: 2s
+    mem_limit: 512m
+
+  worker:
+    image: leadlocker-backend
+    pull_policy: never
+    restart: unless-stopped
+    env_file: .env
+    command: ["arq", "app.worker.WorkerSettings"]
+    volumes: [uploads:/var/leadlocker/uploads]
+    depends_on:
+      api: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "arq", "--check", "app.worker.WorkerSettings"]
+      interval: 60s
+      timeout: 15s
+      retries: 3
+      start_period: 30s
+      start_interval: 5s
+    mem_limit: 512m
+
+  web:
+    image: leadlocker-web
+    build: ./frontend
+    restart: unless-stopped
+    environment:
+      API_INTERNAL_URL: http://api:8000
+    ports: ["127.0.0.1:${WEB_PORT:-3000}:3000"]
+    depends_on:
+      api: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 30s
+      timeout: 6s
+      retries: 5
+      start_period: 30s
+      start_interval: 2s
+    mem_limit: 512m
+
+volumes:
+  pgdata:
+  redisdata:
+  uploads:
