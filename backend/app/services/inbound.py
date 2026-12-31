@@ -11,8 +11,10 @@ from sqlalchemy import func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.models import DndSuppression, Event, Followup, Lead, Message, Seller, WaTemplate
+from app.models import DndSuppression, Event, Followup, Lead, Message, Quote, Seller, WaTemplate
 from app.services.guards import OPTED_OUT
+from app.services.outbound import cancel_followups
+from app.services.quotes import close_quotes, mark_answered, reopen_quote
 
 STOP_WORDS = {"stop", "unsubscribe", "stop messages", "band karo", "बंद करो", "बंद करें", "रोकें"}
 APPROVED_AGAIN = {"APPROVED", "REINSTATED", "UNARCHIVED"}
@@ -43,17 +45,8 @@ def is_stop(text: str) -> bool:
     return " ".join(re.sub(r"[.!,।*\"']", " ", text).casefold().split()) in STOP_WORDS
 
 
-async def cancel_followups(db: AsyncSession, lead_ids: list[UUID], reason: str) -> int:
-    result = await db.execute(
-        update(Followup)
-        .where(Followup.lead_id.in_(lead_ids), Followup.status == "scheduled")
-        .values(status="cancelled", cancelled_reason=reason)
-    )
-    return result.rowcount
-
-
 async def handle_reply(db: AsyncSession, seller_id: UUID, message: Json) -> UUID | None:
-    """Returns the lead if this is its first answer, so that the seller can be told."""
+    """Returns the lead if the seller should be told: its first answer, or one to a quote."""
     message_id, context = message.get("id"), message.get("context")
     if not isinstance(message_id, str) or message.get("type") == "system":
         return None  # "system" is a notice from WhatsApp, not something the buyer wrote
@@ -99,9 +92,16 @@ async def handle_reply(db: AsyncSession, seller_id: UUID, message: Json) -> UUID
     if not leads:
         return None  # someone writing to the seller's number who is not a lead
 
+    lead_ids = [each.id for each in leads]
+    waiting = await db.scalars(
+        select(Quote.lead_id).where(Quote.lead_id.in_(lead_ids), Quote.status == "sent")
+    )
+    quote_waiting = set(waiting)
+
     def relevance(lead: Lead) -> tuple:
         quoted = quoted_lead is not None and lead.id == quoted_lead.id
-        return quoted, lead.first_contacted_at is not None, lead.created_at
+        contacted = lead.first_contacted_at is not None
+        return quoted, lead.id in quote_waiting, contacted, lead.created_at
 
     lead = max(leads, key=relevance)
     is_new = await db.scalar(
@@ -119,16 +119,21 @@ async def handle_reply(db: AsyncSession, seller_id: UUID, message: Json) -> UUID
     )
     if is_new is None:
         return None
-    cancelled = await cancel_followups(db, [each.id for each in leads], "buyer_replied")
+    cancelled = await cancel_followups(db, lead_ids, "buyer_replied")
+    to_quote = not stop and await mark_answered(db, lead_ids)
     first_answer = lead.first_reply_at is None
     lead.first_reply_at = lead.first_reply_at or func.now()
     if stop:
         lead.status = "lost" if lead.status != "won" else "won"
-    elif lead.status in ("new", "scored", "first_sent", "lost", "spam"):  # they are back
+        await close_quotes(db, lead_ids, "buyer_opted_out")
+    elif lead.status in ("new", "scored", "first_sent", "quote_sent", "lost", "spam"):
+        if lead.status == "lost":  # they are back
+            await reopen_quote(db, lead.id)
         lead.status = "replied"
     payload = {"type": message.get("type"), "stop": stop, "followups_cancelled": cancelled}
+    payload["to_quote"] = to_quote
     db.add(Event(seller_id=seller_id, lead_id=lead.id, type="wa_received", payload=payload))
-    return lead.id if first_answer and not stop else None
+    return lead.id if (first_answer or to_quote) and not stop else None
 
 
 async def handle_failure(db: AsyncSession, seller_id: UUID, status: Json) -> None:

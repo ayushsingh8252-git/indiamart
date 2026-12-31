@@ -27,6 +27,13 @@ class Account(NamedTuple):
     token: str
 
 
+class Document(NamedTuple):
+    """A PDF."""
+
+    filename: str
+    data: bytes
+
+
 class RemoteTemplate(NamedTuple):
     meta_id: str
     status: str
@@ -37,16 +44,31 @@ class WhatsApp(Protocol):
     async def connect(self, account: Account) -> str: ...
     async def list_templates(self, account: Account) -> dict[str, RemoteTemplate]: ...
     async def create_template(
-        self, account: Account, name: str, language: str, body: str, example: list[str]
+        self,
+        account: Account,
+        name: str,
+        language: str,
+        body: str,
+        example: list[str],
+        sample: Document | None = None,
     ) -> RemoteTemplate: ...
     async def send_template(
-        self, account: Account, to: str, name: str, language: str, values: list[str]
+        self,
+        account: Account,
+        to: str,
+        name: str,
+        language: str,
+        values: list[str],
+        document: Document | None = None,
     ) -> str: ...
     async def close(self) -> None: ...
 
 
 class MetaWhatsApp:
-    def __init__(self, version: str, transport: httpx.AsyncBaseTransport | None = None):
+    def __init__(
+        self, version: str, app_id: str = "", transport: httpx.AsyncBaseTransport | None = None
+    ):
+        self._app_id = app_id
         self._http = httpx.AsyncClient(
             base_url=f"https://graph.facebook.com/{version}/", timeout=10, transport=transport
         )
@@ -54,15 +76,23 @@ class MetaWhatsApp:
     async def close(self) -> None:
         await self._http.aclose()
 
-    async def _call(self, method: str, path: str, account: Account, **kwargs) -> dict:
-        headers = {"authorization": f"Bearer {account.token}"}
+    async def _call(
+        self,
+        method: str,
+        path: str,
+        account: Account,
+        headers: dict[str, str] | None = None,
+        repeatable: bool = False,
+        **kwargs,
+    ) -> dict:
+        headers = {"authorization": f"Bearer {account.token}"} | (headers or {})
         try:
             response = await self._http.request(method, path, headers=headers, **kwargs)
         except (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout):
             raise WhatsAppError(retry=True) from None
         except httpx.HTTPError:
             # The message may have gone out. Trying again could send it twice
-            raise WhatsAppError() from None
+            raise WhatsAppError(retry=repeatable) from None
         try:
             data = response.json()
         except ValueError:
@@ -107,8 +137,21 @@ class MetaWhatsApp:
         return found
 
     async def create_template(
-        self, account: Account, name: str, language: str, body: str, example: list[str]
+        self,
+        account: Account,
+        name: str,
+        language: str,
+        body: str,
+        example: list[str],
+        sample: Document | None = None,
     ) -> RemoteTemplate:
+        components: list[dict] = [
+            {"type": "BODY", "text": body, "example": {"body_text": [example]}}
+        ]
+        if sample:
+            handle = await self._upload_sample(account, sample)
+            header = {"type": "HEADER", "format": "DOCUMENT"}
+            components.insert(0, header | {"example": {"header_handle": [handle]}})
         data = await self._call(
             "POST",
             f"{account.waba_id}/message_templates",
@@ -118,14 +161,59 @@ class MetaWhatsApp:
                 "language": language,
                 "category": "UTILITY",
                 "parameter_format": "positional",
-                "components": [{"type": "BODY", "text": body, "example": {"body_text": [example]}}],
+                "components": components,
             },
         )
         return RemoteTemplate(data["id"], data["status"], data["category"])
 
+    async def _upload_sample(self, account: Account, sample: Document) -> str:
+        """Samples go to the app, not to the phone number."""
+        auth = {"authorization": f"OAuth {account.token}"}
+        session = await self._call(
+            "POST",
+            f"{self._app_id}/uploads",
+            account,
+            headers=auth,
+            params={
+                "file_name": sample.filename,
+                "file_length": len(sample.data),
+                "file_type": "application/pdf",
+            },
+        )
+        uploaded = await self._call(
+            "POST",
+            f"/{session['id']}",  # "upload:..." without the slash looks like a full address
+            account,
+            headers=auth | {"file_offset": "0"},
+            content=sample.data,
+        )
+        return uploaded["h"]
+
     async def send_template(
-        self, account: Account, to: str, name: str, language: str, values: list[str]
+        self,
+        account: Account,
+        to: str,
+        name: str,
+        language: str,
+        values: list[str],
+        document: Document | None = None,
     ) -> str:
+        components: list[dict] = [
+            {"type": "body", "parameters": [{"type": "text", "text": v} for v in values]}
+        ]
+        if document:
+            # Nothing has been sent at this point, so a failure here may be tried again
+            media = await self._call(
+                "POST",
+                f"{account.phone_id}/media",
+                account,
+                repeatable=True,
+                data={"messaging_product": "whatsapp", "type": "application/pdf"},
+                files={"file": (document.filename, document.data, "application/pdf")},
+            )
+            file = {"id": media["id"], "filename": document.filename}
+            header = {"type": "header", "parameters": [{"type": "document", "document": file}]}
+            components.insert(0, header)
         data = await self._call(
             "POST",
             f"{account.phone_id}/messages",
@@ -138,12 +226,7 @@ class MetaWhatsApp:
                 "template": {
                     "name": name,
                     "language": {"code": language},
-                    "components": [
-                        {
-                            "type": "body",
-                            "parameters": [{"type": "text", "text": v} for v in values],
-                        }
-                    ],
+                    "components": components,
                 },
             },
         )
@@ -163,14 +246,27 @@ class MockWhatsApp:
         return {}
 
     async def create_template(
-        self, account: Account, name: str, language: str, body: str, example: list[str]
+        self,
+        account: Account,
+        name: str,
+        language: str,
+        body: str,
+        example: list[str],
+        sample: Document | None = None,
     ) -> RemoteTemplate:
         return RemoteTemplate(uuid.uuid4().hex, "APPROVED", "UTILITY")
 
     async def send_template(
-        self, account: Account, to: str, name: str, language: str, values: list[str]
+        self,
+        account: Account,
+        to: str,
+        name: str,
+        language: str,
+        values: list[str],
+        document: Document | None = None,
     ) -> str:
-        log.info("MOCK WhatsApp: %s to a number ending %s", name, to[-2:])
+        extra = " with a PDF" if document else ""
+        log.info("MOCK WhatsApp: %s%s to a number ending %s", name, extra, to[-2:])
         return f"mock.{uuid.uuid4().hex}"
 
 
@@ -187,7 +283,7 @@ class DisabledWhatsApp(MockWhatsApp):
 
 def make_whatsapp(settings: Settings) -> WhatsApp:
     if settings.whatsapp_backend == "meta":
-        return MetaWhatsApp(settings.meta_graph_version)
+        return MetaWhatsApp(settings.meta_graph_version, settings.meta_app_id)
     return MockWhatsApp() if settings.whatsapp_backend == "mock" else DisabledWhatsApp()
 
 

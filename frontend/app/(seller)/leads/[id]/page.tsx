@@ -1,4 +1,4 @@
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, FileText } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
@@ -6,6 +6,7 @@ import type { ReactNode } from "react";
 import { loseLead, sendNow, updateLead } from "@/app/actions";
 import { ActionForm } from "@/components/action-form";
 import { ContactLinks } from "@/components/contact-links";
+import { Quotes } from "@/components/quotes";
 import { ScoreBadge, StatusLabel } from "@/components/lead-badges";
 import { Card } from "@/components/page";
 import { Field, Select } from "@/components/ui/field";
@@ -24,7 +25,7 @@ async function Thread({ messages }: { messages: LeadDetail["messages"] }) {
   if (!messages.length) return <p className="text-muted-foreground">{t("lead.thread.none")}</p>;
   return (
     <ol className="flex flex-col gap-3">
-      {messages.map(({ id, direction, body, sent_at }) => {
+      {messages.map(({ id, direction, body, has_pdf, sent_at }) => {
         const ours = direction === "out";
         return (
           <li
@@ -36,6 +37,12 @@ async function Thread({ messages }: { messages: LeadDetail["messages"] }) {
           >
             <p className="font-medium">{t(ours ? "lead.from_you" : "lead.from_buyer")}</p>
             <p className="break-words whitespace-pre-wrap">{body || t("lead.thread.media")}</p>
+            {has_pdf && (
+              <p className="mt-1 flex items-center gap-2 font-medium">
+                <FileText aria-hidden className="size-5 text-primary" />
+                {t("quote.attached")}
+              </p>
+            )}
             <p className="mt-1 text-muted-foreground">{dateTime(sent_at, lang)}</p>
           </li>
         );
@@ -207,6 +214,7 @@ export default async function LeadPage({ params }: { params: Promise<{ id: strin
             )}
             <Actions lead={lead} />
           </Card>
+          <Quotes lead={lead} />
         </div>
       </div>
     </>

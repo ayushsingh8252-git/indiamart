@@ -32,10 +32,26 @@ Where the spec was unclear, outdated or in conflict, this is what we do instead.
 | 9 | When to call | 4 hours after the first follow-up with no reply. The spec gives three timings; Section 1 wins |
 | 12 | Landing page | "17 of 40" is shown as an example. "Works with" is plain text, with no logos until permission is given |
 
+## Phase 7
+
+- **LeadLocker does not send the quote itself.** The seller sends it as before and adds it here. The reminders on days 2 and 7 carry a copy of the PDF, if there is one.
+- **What stops quote reminders:** a reply *after* the quote was added. Most quotes go to buyers who have replied before, so an earlier reply cannot count, or no quote would ever be chased. Every reply still cancels everything planned at that moment.
+- **Seller alerts:** also sent on the first answer to each quote, not only on the first answer ever.
+- **Message texts** are neutral, like the earlier ones. The spec's day 7 text says "valid till {{3}}", but no validity date is stored, and we do not invent one. It would need a new column.
+- **Two templates each for days 2 and 7,** with and without a PDF, because Meta fixes this per template. If the PDF one is not approved, the plain one is sent.
+- **Reading a PDF:** the total is only used if it is clear. Two different totals, or no label such as "Grand Total", mean the seller is asked. What the seller types wins over the PDF. Scanned PDFs cannot be read.
+- **Finding the lead from a PDF:** by mobile number, and only if it matches exactly one buyer. Otherwise the seller adds the quote on the lead's page, and the file is not kept.
+- **PDFs are read in a separate process** with limits on time and memory and without our secrets, because a bad file can hang the reader.
+- **One current quote per lead.** A new one replaces the old one (`lost_reason = 'replaced'`) and restarts the reminders. Replaced quotes are not counted.
+- **"Mark as won" and "Mark as lost"** also apply to the lead's quote.
+- **Closed leads** must be opened again before a quote can be added.
+- **Limits:** 5 MB per PDF, 60 quotes per 15 minutes.
+- **Not tested against Meta:** uploading the sample PDF, and sending a document. Meta's pages confirm the uploads, but we could not find the page for the document part of a template message.
+
 ## Phase 6
 
 - **Quiet hours (chosen by the owner):** reminders go out between 9:00 and 20:00 Indian time. One that falls due at night waits until 9:00, although the lead page shows the original time until then. First replies go out at any hour.
-- **"Coming soon" (chosen by the owner)** for ₹ recovered, quotes and late payments until Phases 7 and 8. ₹0 would look like a result.
+- **"Coming soon" (chosen by the owner)** for ₹ recovered, quotes and late payments until those phases are built. Since Phase 7, quotes show real numbers. ₹0 would look like a result.
 - **"Untouched"** means no message or call from LeadLocker or the seller, no reply, and not won, lost or spam. The count covers all months; the other numbers cover this month in Indian time.
 - **Tapping Call or WhatsApp counts as contact.** We cannot see whether the call was really made.
 - **Numbers are counted directly from the leads table.** No cache is needed at this size.
@@ -43,7 +59,6 @@ Where the spec was unclear, outdated or in conflict, this is what we do instead.
 - **Reopening** a won, lost or spam lead does not bring back its cancelled reminders.
 - **A lost or spam lead reopens** when the buyer writes again, unless they wrote STOP.
 - **The reason for a lost lead** is kept in `events`, not in a new column.
-- **"Mark quote" is left out of the lead list** until quotes exist (Phase 7).
 - **Demo phone numbers** start with +91 55501. Indian mobile numbers never start with 5, so they reach nobody. The sending rules accept them so that the demo works.
 
 ## Phase 5

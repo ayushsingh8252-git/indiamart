@@ -24,7 +24,7 @@ def test_bad_key_is_rejected_without_leaking_it(monkeypatch):
     assert "my-secret-but-wrong" not in str(error.value)
 
 
-@pytest.mark.parametrize("missing", ["META_APP_SECRET", "META_VERIFY_TOKEN"])
+@pytest.mark.parametrize("missing", ["META_APP_ID", "META_APP_SECRET", "META_VERIFY_TOKEN"])
 def test_real_whatsapp_needs_its_secrets(monkeypatch, missing):
     monkeypatch.setenv("WHATSAPP_BACKEND", "meta")
     Settings()

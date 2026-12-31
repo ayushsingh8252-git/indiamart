@@ -1,4 +1,4 @@
-import { Inbox, LogOut, MessageCircle, Package, Plug } from "lucide-react";
+import { FilePlus, Inbox, LogOut, MessageCircle, Package, Plug } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
 
@@ -19,6 +19,10 @@ async function Nav() {
       <Link href="/dashboard" className={item}>
         <Inbox aria-hidden className="size-5 text-primary" />
         {t("nav.leads")}
+      </Link>
+      <Link href="/quotes/new" className={item}>
+        <FilePlus aria-hidden className="size-5 text-primary" />
+        {t("nav.quote")}
       </Link>
       <p className="px-3 pt-4 pb-1 text-muted-foreground">{t("nav.settings")}</p>
       <Link href="/onboarding/im" className={item}>

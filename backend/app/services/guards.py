@@ -15,6 +15,7 @@ from app.models import (
     Followup,
     Lead,
     Message,
+    Quote,
     Seller,
     SellerSettings,
     UsageMonthly,
@@ -36,6 +37,14 @@ CHASES = {
     "chase_d3": timedelta(days=3),
     "chase_d7": timedelta(days=7),
 }
+# Counted from when the seller sent the quote
+QUOTE_CHASES = {
+    "quote_d2": timedelta(days=2),
+    "quote_d4": timedelta(days=4),
+    "quote_d7": timedelta(days=7),
+    "quote_d14": timedelta(days=14),
+}
+REMINDERS = CHASES | QUOTE_CHASES
 CHASE_GAP = timedelta(hours=12)
 MANUAL_GAP = timedelta(hours=1)  # when the seller presses "send now"
 # Reminders go out in these hours, Indian time. First replies go out at any hour
@@ -53,8 +62,15 @@ def price(category: str) -> Decimal:
 
 def waited(followup: Followup) -> timedelta:
     """How long a message is overdue, however often it was put off."""
-    planned = followup.created_at + CHASES.get(followup.kind, timedelta())
+    planned = followup.created_at + REMINDERS.get(followup.kind, timedelta())
     return datetime.now(UTC) - planned
+
+
+def answered(followup: Followup, lead: Lead, quote: Quote | None) -> bool:
+    """Quotes usually go to buyers who have replied, so for those only a later reply counts."""
+    if followup.kind in QUOTE_CHASES:
+        return quote is None or quote.status != "sent"
+    return lead.first_reply_at is not None
 
 
 def now_in_india() -> datetime:
@@ -80,11 +96,14 @@ async def check_whatsapp(
     lead: Lead,
     seller: Seller,
     template: WaTemplate | None,
+    quote: Quote | None,
     connected: bool,
     manual: bool = False,
 ) -> Block | None:
     """Call with the lead and seller rows locked, so that two sends cannot both pass."""
-    if lead.first_reply_at:
+    if quote and quote.status in ("won", "lost"):
+        return Block("lead_closed")
+    if answered(followup, lead, quote):
         return Block("buyer_replied")
     if lead.tier == "spam" or lead.status == "spam":
         return Block("lead_spam")
@@ -95,6 +114,8 @@ async def check_whatsapp(
     settings = await db.get(SellerSettings, seller.id)
     if seller.plan == "paused" or (settings and settings.paused):
         return Block("seller_paused")
+    if followup.kind in QUOTE_CHASES and settings and not settings.quote_chase_enabled:
+        return Block("quote_chase_off")
     # Prices are only known for India, and a landline cannot receive WhatsApp.
     # Numbers with 55501 belong to the demo data and reach nobody
     if not re.fullmatch(r"\+91([6-9]\d{9}|55501\d{5})", lead.buyer_phone or ""):
@@ -111,7 +132,7 @@ async def check_whatsapp(
     if template is None or template.status != "APPROVED":
         retry = timedelta(minutes=15) if waited(followup) < TEMPLATE_WAIT else None
         return Block("template_not_approved", retry)
-    if followup.kind in CHASES:
+    if followup.kind in REMINDERS:
         # After an outage several reminders can be due at once
         recent = select(Message.id).where(
             Message.lead_id == lead.id,

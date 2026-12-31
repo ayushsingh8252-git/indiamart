@@ -24,7 +24,7 @@ from app.models import (
 from app.services.guards import this_month
 from app.services.llm import Llm
 from app.services.templates import EXAMPLE, TEMPLATES, example_for, one_line, render
-from app.services.whatsapp import Account, MetaWhatsApp, MockWhatsApp, WhatsAppError
+from app.services.whatsapp import Account, Document, MetaWhatsApp, MockWhatsApp, WhatsAppError
 from app.worker import (
     alert_seller_of_reply,
     process_lead,
@@ -44,15 +44,17 @@ BUYER = "+919999999999"
 class FakeWhatsApp(MockWhatsApp):
     def __init__(self):
         self.sent = []
+        self.documents = []
         self.error = None
         self.during_send = None
         self.alerts = []
         self.alert_error = None
 
-    async def send_template(self, account, to, name, language, values):
+    async def send_template(self, account, to, name, language, values, document=None):
         if account.phone_id == "platform":
             return await self.alert(to, name, values)
         self.sent.append((account, to, name, values))
+        self.documents.append(document)
         if self.during_send:
             await self.during_send()
         if self.error:
@@ -605,7 +607,7 @@ META = Account("111", "222", "token")
 
 
 def meta(handler):
-    return MetaWhatsApp("v26.0", httpx.MockTransport(handler))
+    return MetaWhatsApp("v26.0", "42", httpx.MockTransport(handler))
 
 
 async def test_meta_send_request():
@@ -627,6 +629,64 @@ async def test_meta_send_request():
         return httpx.Response(200, json={"messages": [{"id": "wamid.X"}]})
 
     assert await meta(handler).send_template(META, BUYER, "t", "en", ["a", "b"]) == "wamid.X"
+
+
+async def test_meta_send_with_a_pdf():
+    calls = []
+
+    def handler(request):
+        calls.append(request.url.path)
+        if request.url.path.endswith("/media"):
+            assert request.headers["content-type"].startswith("multipart/form-data")
+            assert b'name="messaging_product"' in request.content and b"%PDF-x" in request.content
+            return httpx.Response(200, json={"id": "77"})
+        header, body = json.loads(request.content)["template"]["components"]
+        document = {"id": "77", "filename": "Quote.pdf"}
+        assert header == {
+            "type": "header",
+            "parameters": [{"type": "document", "document": document}],
+        }
+        assert body["type"] == "body"
+        return httpx.Response(200, json={"messages": [{"id": "wamid.X"}]})
+
+    pdf = Document("Quote.pdf", b"%PDF-x")
+    assert await meta(handler).send_template(META, BUYER, "t", "en", ["a"], pdf) == "wamid.X"
+    assert calls == ["/v26.0/111/media", "/v26.0/111/messages"]
+
+
+@pytest.mark.parametrize("slow,retry", [("/media", True), ("/messages", False)])
+async def test_failed_pdf_upload_may_be_repeated_but_a_message_may_not(slow, retry):
+    def handler(request):
+        if request.url.path.endswith(slow):
+            raise httpx.ReadTimeout("")
+        return httpx.Response(200, json={"id": "77"})
+
+    with pytest.raises(WhatsAppError) as error:
+        await meta(handler).send_template(META, BUYER, "t", "en", [], Document("q", b"x"))
+    assert error.value.retry is retry
+
+
+async def test_meta_template_with_a_sample_pdf():
+    def handler(request):
+        path = request.url.path
+        if path == "/v26.0/42/uploads":
+            assert dict(request.url.params) == {
+                "file_name": "q.pdf", "file_length": "6", "file_type": "application/pdf",
+            }  # fmt: skip
+            return httpx.Response(200, json={"id": "upload:abc"})
+        if path == "/v26.0/upload:abc":
+            assert request.headers["authorization"] == "OAuth token"
+            assert (request.headers["file_offset"], request.content) == ("0", b"%PDF-x")
+            return httpx.Response(200, json={"h": "4::handle"})
+        header = json.loads(request.content)["components"][0]
+        assert header == {
+            "type": "HEADER", "format": "DOCUMENT", "example": {"header_handle": ["4::handle"]},
+        }  # fmt: skip
+        return httpx.Response(200, json={"id": "9", "status": "PENDING", "category": "UTILITY"})
+
+    sample = Document("q.pdf", b"%PDF-x")
+    created = await meta(handler).create_template(META, "t", "en", "b", EXAMPLE, sample)
+    assert created.status == "PENDING"
 
 
 async def test_meta_create_and_list_templates():

@@ -4,9 +4,11 @@ import { updateLead } from "@/app/actions";
 import { ActionForm } from "@/components/action-form";
 import { ContactLinks } from "@/components/contact-links";
 import { ScoreBadge, StatusLabel } from "@/components/lead-badges";
+import { buttonVariants } from "@/components/ui/button";
 import type { Lead } from "@/lib/api";
 import { timeAgo } from "@/lib/dates";
 import { getLang, getTranslator } from "@/lib/i18n";
+import { cn } from "@/lib/utils";
 
 export async function LeadList({ leads }: { leads: Lead[] }) {
   const [t, lang] = await Promise.all([getTranslator(), getLang()]);
@@ -51,12 +53,18 @@ export async function LeadList({ leads }: { leads: Lead[] }) {
           <div className="grid grid-cols-2 gap-2 lg:w-72">
             {lead.buyer_phone && <ContactLinks id={lead.id} phone={lead.buyer_phone} />}
             {!["won", "lost", "spam"].includes(lead.status) && (
-              <div className="col-span-2">
+              <>
+                <Link
+                  href={`/leads/${lead.id}#quotes`}
+                  className={cn(buttonVariants({ variant: "secondary" }), "px-3 text-center")}
+                >
+                  {t("quote.add")}
+                </Link>
                 <ActionForm action={updateLead} submit="lead.won" variant="secondary">
                   <input type="hidden" name="id" value={lead.id} />
                   <input type="hidden" name="do" value="won" />
                 </ActionForm>
-              </div>
+              </>
             )}
           </div>
         </li>

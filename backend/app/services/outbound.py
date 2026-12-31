@@ -4,26 +4,33 @@ Three steps, so that a crash can lose a message but never send it twice:
 claim it (guards run here, under locks), call WhatsApp, record the result.
 """
 
+import asyncio
+import logging
+import re
 from datetime import timedelta
+from pathlib import Path
 from typing import NamedTuple
 from uuid import UUID
 
-from sqlalchemy import func, select, text, true
+from sqlalchemy import func, select, text, true, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.models import Event, Followup, Lead, Message, Seller, WaTemplate
+from app.config import get_settings
+from app.models import Event, Followup, Lead, Message, Quote, Seller, WaTemplate
 from app.services import guards
 from app.services.catalogue import find_price
-from app.services.templates import account_for, meta_name, render, template_values
-from app.services.whatsapp import WhatsApp, WhatsAppError
+from app.services.templates import PDF_TEMPLATES, account_for, meta_name, render, template_values
+from app.services.whatsapp import Document, WhatsApp, WhatsAppError
 
 TEMPLATE_FOR_KIND = {
     "first_reply": "first_reply",
     "chase_d1": "followup_1",
     "chase_d3": "followup_1",
     "chase_d7": "followup_2",
+    **{kind: kind for kind in guards.QUOTE_CHASES},
 }
+log = logging.getLogger("arq.worker")
 RETRY_IN = timedelta(minutes=5)
 TOKEN_EXPIRED = 190
 RETRY_AFTER_EXPIRY = timedelta(minutes=30)
@@ -35,8 +42,19 @@ async def lock_lead(db: AsyncSession, lead_id: UUID) -> Lead | None:
     return await db.scalar(select(Lead).where(Lead.id == lead_id).with_for_update(key_share=True))
 
 
+async def cancel_followups(db: AsyncSession, lead_ids: list[UUID], reason: str) -> int:
+    result = await db.execute(
+        update(Followup)
+        .where(Followup.lead_id.in_(lead_ids), Followup.status == "scheduled")
+        .values(status="cancelled", cancelled_reason=reason)
+    )
+    return result.rowcount
+
+
 async def schedule_chases(db: AsyncSession, lead: Lead, first_reply: Followup) -> None:
-    """Three reminders, unless the buyer answered while the first reply was going out."""
+    """Three reminders, unless something happened while the first reply was going out."""
+    if lead.status != "first_sent":  # for example, the seller has sent a quote
+        return
     answered = (
         select(Message.id)
         .join(Lead, Lead.id == Message.lead_id)
@@ -61,6 +79,20 @@ async def schedule_chases(db: AsyncSession, lead: Lead, first_reply: Followup) -
         )
         if added:
             db.add(Event(**ids, type="followup_scheduled", payload={"kind": kind}))
+
+
+async def quote_document(quote: Quote) -> Document | None:
+    """None if there is no PDF, or it cannot be read; then the message goes without it."""
+    if quote.pdf_url is None:
+        return None
+    path: Path = get_settings().uploads_dir / quote.pdf_url
+    try:
+        data = await asyncio.to_thread(path.read_bytes)
+    except OSError:
+        log.error("The PDF of quote %s is missing", quote.id)
+        return None
+    number = re.sub(r"[^A-Za-z0-9]+", "-", quote.quote_number or "").strip("-")
+    return Document(f"Quote-{number}.pdf" if number else "Quote.pdf", data)
 
 
 class Delivery(NamedTuple):
@@ -108,11 +140,26 @@ async def deliver(
             if with_price and with_price.status == "APPROVED":
                 name, template = "first_reply_price", with_price
                 values.append(price)
+        quote = await db.get(Quote, followup.quote_id) if followup.quote_id else None
+        document = pdf_url = None
+        if quote and f"{name}_pdf" in PDF_TEMPLATES:
+            with_pdf = await db.get(WaTemplate, (seller.id, f"{name}_pdf"))
+            if with_pdf and with_pdf.status == "APPROVED":
+                document = await quote_document(quote)
+            if document:
+                name, template, pdf_url = f"{name}_pdf", with_pdf, quote.pdf_url
         account = account_for(seller)
         ids = {"seller_id": seller.id, "lead_id": lead.id}
 
         block = await guards.check_whatsapp(
-            db, followup, lead, seller, template, connected=account is not None, manual=manual
+            db,
+            followup,
+            lead,
+            seller,
+            template,
+            quote,
+            connected=account is not None,
+            manual=manual,
         )
         if block:
             if manual:  # a refused click leaves the plan as it was
@@ -137,7 +184,9 @@ async def deliver(
 
     error = message_id = None
     try:
-        message_id = await whatsapp.send_template(account, phone, meta_name(name), language, values)
+        message_id = await whatsapp.send_template(
+            account, phone, meta_name(name), language, values, document
+        )
     except WhatsAppError as exc:
         error = exc
 
@@ -146,11 +195,13 @@ async def deliver(
         if lead is None:  # deleted meanwhile
             return Delivery("skipped")
         followup = await db.get(Followup, followup_id)
+        quote = await db.get(Quote, followup.quote_id) if followup.quote_id else None
         if error:
             await guards.add_usage(db, seller.id, "whatsapp", month, -1, -cost)
             expired = error.code == TOKEN_EXPIRED
+            still_wanted = not guards.answered(followup, lead, quote)
             may_retry = error.retry or expired  # wait for the seller to connect again
-            if may_retry and guards.waited(followup) < RETRY_FOR and lead.first_reply_at is None:
+            if may_retry and guards.waited(followup) < RETRY_FOR and still_wanted:
                 followup.status = "scheduled"
                 followup.sent_at = None
                 followup.due_at = func.now() + (RETRY_AFTER_EXPIRY if expired else RETRY_IN)
@@ -168,6 +219,7 @@ async def deliver(
                     channel="whatsapp",
                     template_name=name,
                     body=render(name, values),
+                    media_url=pdf_url,
                     wa_message_id=message_id,
                 )
             )

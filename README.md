@@ -2,7 +2,7 @@
 
 Helps IndiaMART sellers reply to every lead and chase every quote and payment on WhatsApp.
 
-**Status: Phase 6.** Sellers see their numbers and leads on a dashboard, and can act on each lead. Each new lead gets a quality score (hot, warm or cold, with a reason), a first WhatsApp reply, and reminders on days 1, 3 and 7. Any answer from the buyer cancels the reminders and alerts the seller. Locally, WhatsApp is simulated.
+**Status: Phase 7.** Sellers add the quotes they send, by PDF or by hand, and LeadLocker reminds the buyer on days 2, 4, 7 and 14. Sellers see their numbers and leads on a dashboard, and can act on each lead. Each new lead gets a quality score (hot, warm or cold, with a reason), a first WhatsApp reply, and reminders on days 1, 3 and 7. Any answer from the buyer cancels the reminders and alerts the seller. Locally, WhatsApp is simulated.
 
 ## Run it
 
@@ -40,6 +40,8 @@ docker compose exec api python -m app.seed
 
 Then log in as `demo@example.com` with the password `demo-leadlocker`. Running it again replaces that account and its 40 leads.
 
+To try a quote upload, open a lead with a quote, save its PDF, and upload it under "Add a quote".
+
 ## Send yourself a test lead
 
 Sign up, copy the address from the "Connect IndiaMART" step, then:
@@ -73,7 +75,7 @@ Phone numbers and email addresses are removed from a buyer's text before it is s
 
 Not tested against Meta yet. You need a Meta app, a verified business and a public `https://` address.
 
-1. In `.env`, set `WHATSAPP_BACKEND=meta`, `META_APP_SECRET` and `META_VERIFY_TOKEN` (any random text).
+1. In `.env`, set `WHATSAPP_BACKEND=meta`, `META_APP_ID`, `META_APP_SECRET` and `META_VERIFY_TOKEN` (any random text).
 2. In the Meta app's WhatsApp webhook settings, enter `https://YOUR-DOMAIN/webhooks/whatsapp` and the same verify token.
 3. Subscribe to `messages`, `message_template_status_update` and `template_category_update`.
 4. Each seller's access token must come from this same Meta app. Otherwise buyer replies never arrive.

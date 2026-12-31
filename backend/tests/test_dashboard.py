@@ -76,11 +76,13 @@ async def test_numbers(seller):
         "touched_quickly": 1,
         "replies": 1,
         "untouched": 2,
+        "quotes": {"sent": 0, "chased": 0, "replied": 0, "won": 0},
     }
 
 
 async def test_new_account_has_only_zeros(seller):
-    assert set((await seller.get("/dashboard")).json().values()) == {0}
+    numbers = (await seller.get("/dashboard")).json()
+    assert set((numbers | numbers.pop("quotes")).values()) == {0}
     assert (await seller.get("/leads")).json() == {"leads": [], "total": 0, "pages": 1}
 
 
@@ -381,6 +383,7 @@ async def test_seed_can_run_twice(client, capsys):
     numbers = (await client.get("/dashboard")).json()
     assert (numbers["total"], numbers["untouched"]) == (40, 17)
     assert numbers["received"] == 40
+    assert all(numbers["quotes"].values())
     leads = (await client.get("/leads")).json()["leads"]
     assert {"hot", "warm"} <= {x["tier"] for x in leads}
     assert all(x["buyer_phone"].startswith("+9155501") for x in leads)

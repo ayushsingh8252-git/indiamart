@@ -5,15 +5,15 @@ from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field, computed_field
 from sqlalchemy import and_, func, select
 
 from app.deps import CurrentSeller, Db
-from app.models import Event, Followup, Lead, Message
+from app.models import Event, Followup, Lead, Message, Quote
 from app.services.guards import IST, this_month
-from app.services.inbound import cancel_followups
 from app.services.lead_scoring import CATALOGUE_VIEW
-from app.services.outbound import deliver, lock_lead
+from app.services.outbound import cancel_followups, deliver, lock_lead
+from app.services.quotes import REPLACED, close_quotes, reopen_quote, was_answered, win_quote
 
 router = APIRouter()
 PAGE_SIZE = 50
@@ -51,10 +51,15 @@ class MessageOut(BaseModel):
     direction: str
     channel: str
     body: str | None
+    media_url: str | None = Field(exclude=True)
     call_duration_seconds: int | None
     call_outcome: str | None
     call_transcript: str | None
     sent_at: datetime
+
+    @computed_field
+    def has_pdf(self) -> bool:
+        return self.media_url is not None
 
 
 class FollowupOut(BaseModel):
@@ -66,6 +71,22 @@ class FollowupOut(BaseModel):
     cancelled_reason: str | None
 
 
+class QuoteOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    quote_number: str | None
+    amount: int | None
+    status: str
+    lost_reason: str | None
+    sent_at: datetime
+    pdf_url: str | None = Field(exclude=True)
+
+    @computed_field
+    def has_pdf(self) -> bool:
+        return self.pdf_url is not None
+
+
 class LeadDetail(LeadRow):
     buyer_email: str | None
     buyer_state: str | None
@@ -75,10 +96,11 @@ class LeadDetail(LeadRow):
     can_send: bool
     messages: list[MessageOut]
     followups: list[FollowupOut]
+    quotes: list[QuoteOut]
 
 
 @router.get("/dashboard")
-async def dashboard(seller: CurrentSeller, db: Db) -> dict[str, int]:
+async def dashboard(seller: CurrentSeller, db: Db) -> dict:
     first = this_month()
     month = datetime(first.year, first.month, 1, tzinfo=IST)
     new = Lead.created_at >= month
@@ -95,7 +117,22 @@ async def dashboard(seller: CurrentSeller, db: Db) -> dict[str, int]:
             ).where(Lead.seller_id == seller.id)
         )
     ).one()
-    return dict(row._mapping)
+    chased = select(Followup.id).where(Followup.quote_id == Quote.id, Followup.status == "sent")
+    quotes = (
+        await db.execute(
+            select(
+                func.count().label("sent"),
+                func.count().filter(chased.exists()).label("chased"),
+                func.count().filter(was_answered()).label("replied"),
+                func.count().filter(Quote.status == "won").label("won"),
+            ).where(
+                Quote.seller_id == seller.id,
+                Quote.sent_at >= month,
+                Quote.lost_reason.is_distinct_from(REPLACED),
+            )
+        )
+    ).one()
+    return dict(row._mapping) | {"quotes": dict(quotes._mapping)}
 
 
 @router.get("/leads")
@@ -130,10 +167,10 @@ async def own_lead(lead_id: UUID, seller: CurrentSeller, db: Db) -> Lead:
 OwnLead = Annotated[Lead, Depends(own_lead)]
 
 
-def can_send(lead: Lead) -> bool:
+def may_get_first_reply(lead: Lead) -> bool:
     return (
         lead.first_reply_at is None
-        and lead.status not in CLOSED
+        and lead.status in ("new", "scored", "first_sent")
         and lead.query_type != CATALOGUE_VIEW
     )
 
@@ -154,12 +191,16 @@ async def lead_detail(lead_id: UUID, seller: CurrentSeller, db: Db) -> LeadDetai
         f.kind == "first_reply" and f.status in ("sending", "sent") for f in followups
     )
     waiting = any(f.status == "scheduled" for f in followups)
+    quotes = await db.scalars(
+        select(Quote).where(Quote.lead_id == lead.id).order_by(Quote.sent_at.desc())
+    )
     row = {name: getattr(lead, name) for name in LeadDetail.model_fields if hasattr(lead, name)}
     return LeadDetail(
         **row,
-        can_send=can_send(lead) and (waiting or not first_reply_started),
+        can_send=waiting or (may_get_first_reply(lead) and not first_reply_started),
         messages=[MessageOut.model_validate(m) for m in messages],
         followups=[FollowupOut.model_validate(f) for f in followups],
+        quotes=[QuoteOut.model_validate(q) for q in quotes],
     )
 
 
@@ -195,6 +236,7 @@ async def pause(data: PauseIn, lead: OwnLead, db: Db) -> None:
 @router.post("/leads/{lead_id}/won", status_code=204)
 async def won(lead: OwnLead, db: Db) -> None:
     lead.status = "won"
+    await win_quote(db, lead.id)
     await cancel_followups(db, [lead.id], "lead_closed")
     log(db, lead, "lead_won")
     await db.commit()
@@ -207,6 +249,7 @@ class LostIn(BaseModel):
 @router.post("/leads/{lead_id}/lost", status_code=204)
 async def lost(data: LostIn, lead: OwnLead, db: Db) -> None:
     lead.status = "lost"
+    await close_quotes(db, [lead.id], data.reason)
     await cancel_followups(db, [lead.id], "lead_closed")
     log(db, lead, "lead_lost", reason=data.reason)
     await db.commit()
@@ -216,8 +259,12 @@ async def lost(data: LostIn, lead: OwnLead, db: Db) -> None:
 async def reopen(lead: OwnLead, db: Db) -> None:
     """Undo for won, lost and spam. Cancelled reminders stay cancelled."""
     if lead.status in CLOSED:
+        await reopen_quote(db, lead.id)
+        quoted = select(Quote.id).where(Quote.lead_id == lead.id, Quote.status == "sent")
         lead.status = (
-            "replied"
+            "quote_sent"
+            if await db.scalar(select(quoted.exists()))
+            else "replied"
             if lead.first_reply_at
             else "first_sent"
             if lead.first_contacted_at
@@ -232,8 +279,6 @@ async def reopen(lead: OwnLead, db: Db) -> None:
 @router.post("/leads/{lead_id}/send")
 async def send_now(lead: OwnLead, db: Db, request: Request) -> dict[str, str]:
     """Send the next message now. If the first reply never went out, send that."""
-    if not can_send(lead):
-        raise HTTPException(409, "nothing_to_send")
     followup = await db.scalar(
         select(Followup)
         .where(Followup.lead_id == lead.id, Followup.status == "scheduled")
@@ -241,6 +286,8 @@ async def send_now(lead: OwnLead, db: Db, request: Request) -> dict[str, str]:
         .limit(1)
     )
     if followup is None:
+        if not may_get_first_reply(lead):
+            raise HTTPException(409, "nothing_to_send")
         started = select(Followup.id).where(
             Followup.lead_id == lead.id,
             Followup.kind == "first_reply",

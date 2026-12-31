@@ -10,3 +10,7 @@ Not being built now.
 - **SMS alerts to sellers (MSG91):** need a DLT-approved template.
 - **Score reasons in Hindi:** they are stored as English text.
 - **Hindi and Gujarati messages to buyers:** templates are in English only. Each language needs its own approval from Meta.
+- **Quotes forwarded on WhatsApp (spec Phase 7.5):** the seller forwards the PDF to a LeadLocker number.
+- **Quote validity date:** a `quotes.valid_until` column, so the day 7 text can say "valid till".
+- **A switch for quote reminders:** `quote_chase_enabled` works, but there is no settings page yet.
+- **Reading scanned quotes:** needs OCR.

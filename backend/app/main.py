@@ -13,7 +13,7 @@ from sqlalchemy import text
 
 from app.config import get_settings
 from app.db import make_engine, make_sessionmaker
-from app.routes import auth, leads, seller, webhooks, whatsapp
+from app.routes import auth, leads, quotes, seller, webhooks, whatsapp
 from app.services.whatsapp import make_whatsapp
 
 log = logging.getLogger("uvicorn.error")
@@ -52,6 +52,7 @@ app = FastAPI(title="LeadLocker API", lifespan=lifespan)
 app.include_router(auth.router)
 app.include_router(seller.router)
 app.include_router(leads.router)
+app.include_router(quotes.router)
 app.include_router(webhooks.router)
 app.include_router(whatsapp.router)
 

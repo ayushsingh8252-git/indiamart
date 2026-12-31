@@ -22,16 +22,17 @@ export type Seller = {
   indiamart_url: string;
 };
 
-/** Calls the API as the current seller. Throws only if the API cannot be reached. */
+/** Calls the API as the current seller. `body` is sent as JSON, or as a form if it is one. Throws only if the API cannot be reached. */
 export async function api(path: string, body?: unknown, timeout = 10_000): Promise<Response> {
   const session = (await cookies()).get(SESSION)?.value;
+  const isForm = body instanceof FormData; // fetch sets the content type of a form
   return fetch(BASE + path, {
     method: body === undefined ? "GET" : "POST",
     headers: {
-      "content-type": "application/json",
+      ...(!isForm && { "content-type": "application/json" }),
       ...(session && { cookie: `${SESSION}=${session}` }),
     },
-    body: body === undefined ? undefined : JSON.stringify(body),
+    body: body === undefined ? undefined : isForm ? body : JSON.stringify(body),
     cache: "no-store",
     signal: AbortSignal.timeout(timeout),
   });
@@ -81,6 +82,7 @@ export type Numbers = {
   touched_quickly: number;
   replies: number;
   untouched: number;
+  quotes: { sent: number; chased: number; replied: number; won: number };
 };
 
 export type LeadStatus =
@@ -116,14 +118,27 @@ export type LeadDetail = Lead & {
     direction: "in" | "out";
     channel: "whatsapp" | "voice";
     body: string | null;
+    has_pdf: boolean;
     sent_at: string;
   }[];
   followups: {
-    kind: "first_reply" | "chase_d1" | "chase_d3" | "chase_d7";
+    kind: "first_reply" | "chase_d1" | "chase_d3" | "chase_d7"
+      | "quote_d2" | "quote_d4" | "quote_d7" | "quote_d14";
     status: "scheduled" | "sending" | "sent" | "cancelled" | "failed";
     due_at: string;
     cancelled_reason: string | null;
   }[];
+  quotes: Quote[];
+};
+
+export type Quote = {
+  id: string;
+  quote_number: string | null;
+  amount: number | null;
+  status: "sent" | "replied" | "negotiating" | "won" | "lost";
+  lost_reason: string | null;
+  sent_at: string;
+  has_pdf: boolean;
 };
 
 async function get<T>(path: string): Promise<T> {
@@ -150,7 +165,12 @@ export async function getLead(id: string): Promise<LeadDetail | null> {
 
 export type WhatsApp = {
   connected: boolean;
-  templates: { name: "first_reply" | "first_reply_price" | "followup_1" | "followup_2"; status: string }[];
+  templates: {
+    name:
+      | "first_reply" | "first_reply_price" | "followup_1" | "followup_2" | "quote_d2"
+      | "quote_d2_pdf" | "quote_d4" | "quote_d7" | "quote_d7_pdf" | "quote_d14";
+    status: string;
+  }[];
 };
 
 export const getWhatsApp = cache(async (): Promise<WhatsApp> => {

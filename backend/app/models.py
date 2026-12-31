@@ -112,9 +112,33 @@ class Message(Base):
     sent_at: Mapped[CreatedAt]
 
 
+class Quote(Base):
+    """A quote the seller has sent. A lead has one current quote; older ones are "replaced"."""
+
+    __tablename__ = "quotes"
+    __table_args__ = (
+        Index("ix_quotes_seller_sent", "seller_id", "sent_at"),
+        Index("ix_quotes_lead", "lead_id"),
+    )
+
+    id: Mapped[Id]
+    lead_id: Mapped[LeadId]
+    seller_id: Mapped[SellerId]
+    quote_number: Mapped[Str | None]
+    amount: Mapped[int | None]  # rupees; unknown if the PDF did not say it clearly
+    pdf_url: Mapped[Str | None]  # path inside the uploads folder
+    status: Mapped[Str] = mapped_column(server_default="sent")
+    # sent | replied | negotiating | won | lost
+    sent_at: Mapped[CreatedAt]
+    won_at: Mapped[Time | None]
+    # price | no_answer | bought_elsewhere | not_serious | other | buyer_opted_out | replaced
+    lost_reason: Mapped[Str | None]
+
+
 class Followup(Base):
     __tablename__ = "followups"
     __table_args__ = (
+        Index("ix_followups_quote", "quote_id"),
         Index("ix_followups_seller_sent", "seller_id", "sent_at"),
         Index("ix_followups_due", "due_at", postgresql_where=text("status = 'scheduled'")),
         Index(
@@ -129,6 +153,7 @@ class Followup(Base):
     id: Mapped[Id]
     lead_id: Mapped[LeadId]
     seller_id: Mapped[SellerId]
+    quote_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("quotes.id", ondelete="CASCADE"))
     kind: Mapped[Str]
     due_at: Mapped[Time]
     # scheduled | sending | sent | cancelled | failed

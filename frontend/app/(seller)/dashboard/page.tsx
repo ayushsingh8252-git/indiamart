@@ -32,10 +32,10 @@ function Tile({ label, icon, children }: { label: string; icon?: ReactNode; chil
 
 async function NumberTiles({ numbers }: { numbers: Numbers }) {
   const t = await getTranslator();
-  const { received, touched_quickly, replies } = numbers;
+  const { received, touched_quickly, replies, quotes } = numbers;
   const icon = "mt-0.5 size-5 shrink-0 text-primary";
   const big = "text-3xl font-bold lg:text-4xl";
-  // Quotes and payments are not built yet, and ₹0 would read as a result
+  // Payments are not built yet, and ₹0 would read as a result
   const soon = <span className="font-medium text-muted-foreground">{t("soon")}</span>;
   return (
     <>
@@ -69,8 +69,26 @@ async function NumberTiles({ numbers }: { numbers: Numbers }) {
           </Tile>
         </div>
       </dl>
-      <dl className="grid grid-cols-2 gap-3">
-        <Tile label={t("numbers.quotes")}>{soon}</Tile>
+      <dl className="grid gap-3 lg:grid-cols-[2fr_1fr]">
+        <Tile label={t("numbers.quotes")}>
+          {quotes.sent > 0 ? (
+            <ul className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+              {(["sent", "chased", "replied", "won"] as const).map((key) => (
+                <li key={key}>
+                  <span className="text-2xl font-bold">{quotes[key]}</span>{" "}
+                  {t(`numbers.quotes.${key}`)}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <Link
+              href="/quotes/new"
+              className="inline-flex min-h-11 items-center font-medium text-primary underline"
+            >
+              {t("numbers.quotes.none")}
+            </Link>
+          )}
+        </Tile>
         <Tile label={t("numbers.overdue")}>{soon}</Tile>
       </dl>
     </>

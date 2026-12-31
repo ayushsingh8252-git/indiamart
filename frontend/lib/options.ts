@@ -25,5 +25,6 @@ export const LOST_REASONS = [
 export const OUTCOMES = [
   "buyer_replied", "lead_spam", "lead_closed", "lead_paused", "seller_paused",
   "not_an_indian_mobile", "buyer_opted_out", "whatsapp_not_connected", "template_not_approved",
-  "too_soon", "hourly_limit", "budget_hit", "undeliverable", "waiting", "skipped", "failed",
+  "too_soon", "hourly_limit", "budget_hit", "undeliverable",
+  "quote_sent", "quote_chase_off", "waiting", "skipped", "failed",
 ] as const;

@@ -13,8 +13,9 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.models import Lead, Seller, WaTemplate
+from app.sample_pdf import make_pdf
 from app.security import decrypt
-from app.services.whatsapp import Account, WhatsApp, WhatsAppError
+from app.services.whatsapp import Account, Document, WhatsApp, WhatsAppError
 
 log = logging.getLogger("arq.worker")
 
@@ -22,6 +23,11 @@ VERSION = 1
 LANGUAGE = "en"
 EXAMPLE = ["Prabhat", "Caustic Soda Flakes", "Asha Chemicals"]
 EXAMPLE_PRICE = "₹42-48 per kg"
+# Meta looks at a sample before approving a message with a file
+SAMPLE_QUOTE = Document(
+    "Quote.pdf",
+    make_pdf(["Quotation", "Asha Chemicals", "Caustic Soda Flakes, 500 kg", "Grand Total: 21,000"]),
+)
 # {{1}} buyer, {{2}} product, {{3}} seller
 TEMPLATES = {
     "first_reply": (
@@ -45,7 +51,33 @@ TEMPLATES = {
         "Hi {{1}}, your IndiaMART enquiry about {{2}} with {{3}} will be closed soon. "
         "Reply YES to keep it open, or STOP to close it now."
     ),
+    "quote_d2": (
+        "Hi {{1}}, did you receive the quote for {{2}} from {{3}}? "
+        "Reply YES to confirm, or STOP to end these messages."
+    ),
+    "quote_d2_pdf": (
+        "Hi {{1}}, did you receive the quote for {{2}} from {{3}}? A copy is attached. "
+        "Reply YES to confirm, or STOP to end these messages."
+    ),
+    "quote_d4": (
+        "Hi {{1}}, do you have any questions about the quote for {{2}} from {{3}}? "
+        "Reply here if price or delivery is an issue, or STOP to end these messages."
+    ),
+    "quote_d7": (
+        "Hi {{1}}, the quote for {{2}} from {{3}} is waiting for your answer. "
+        "Reply YES to go ahead, or STOP to end these messages."
+    ),
+    "quote_d7_pdf": (
+        "Hi {{1}}, the quote for {{2}} from {{3}} is waiting for your answer. "
+        "A copy is attached. Reply YES to go ahead, or STOP to end these messages."
+    ),
+    "quote_d14": (
+        "Hi {{1}}, the quote for {{2}} from {{3}} will be closed now. "
+        "Reply YES if you still need it, or STOP to end these messages."
+    ),
 }
+# These carry the quote as a file, which needs a template of its own
+PDF_TEMPLATES = {"quote_d2_pdf", "quote_d7_pdf"}
 
 
 def meta_name(name: str) -> str:
@@ -110,7 +142,12 @@ async def sync_templates(
         if template is None:
             try:
                 template = await whatsapp.create_template(
-                    account, meta_name(name), LANGUAGE, body, example_for(name)
+                    account,
+                    meta_name(name),
+                    LANGUAGE,
+                    body,
+                    example_for(name),
+                    SAMPLE_QUOTE if name in PDF_TEMPLATES else None,
                 )
             except WhatsAppError as exc:
                 log.warning("Could not create %s for seller %s: %s", name, seller_id, exc)

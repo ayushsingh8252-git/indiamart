@@ -9,8 +9,9 @@ from typing import NamedTuple
 from uuid import UUID
 
 from arq.connections import ArqRedis
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from sqlalchemy.orm import aliased
 
 from app.email import EmailSender
 from app.models import Event, Lead, Seller
@@ -114,15 +115,32 @@ def _notified(lead_id):
     return select(Event.id).where(Event.lead_id == lead_id, Event.type == "seller_notified")
 
 
+def _untold_quote_replies(*where):
+    """Leads that answered a quote, which the seller has not been told about yet."""
+    told = aliased(Event)
+    later = select(told.id).where(
+        told.lead_id == Event.lead_id, told.type == "seller_notified", told.id > Event.id
+    )
+    return select(Event.lead_id).where(
+        Event.type == "wa_received",
+        Event.payload["to_quote"].astext == "true",
+        ~later.exists(),
+        *where,
+    )
+
+
 async def alert_reply(c: Channels, lead_id: UUID) -> None:
-    """Once per lead, on the buyer's first answer."""
+    """On the buyer's first answer, and on the first answer to each quote."""
     if not await c.redis.set(f"alerting:{lead_id}", 1, nx=True, ex=CLAIM_SECONDS):
         return
     async with c.sessionmaker() as db:
         lead = await db.get(Lead, lead_id)
         if lead is None or lead.first_reply_at is None or lead.status == "lost":
             return
-        if await db.scalar(select(_notified(lead_id).exists())):
+        told = await db.scalar(select(_notified(lead_id).exists()))
+        if told and not await db.scalar(
+            select(_untold_quote_replies(Event.lead_id == lead_id).exists())
+        ):
             return
         seller = await db.get(Seller, lead.seller_id)
     hot = lead.tier == "hot"
@@ -158,13 +176,15 @@ async def alert_whatsapp_expired(c: Channels, seller_id: UUID) -> None:
 
 async def replies_without_alert(db: AsyncSession) -> list[UUID]:
     """Alerts that were missed, for example because the queue was down."""
+    recent = func.now() - timedelta(hours=1), func.now() - timedelta(seconds=20)
     leads = await db.scalars(
         select(Lead.id)
         .where(
-            Lead.first_reply_at < func.now() - timedelta(seconds=20),
-            Lead.first_reply_at > func.now() - timedelta(hours=1),
             Lead.status != "lost",
-            ~_notified(Lead.id).exists(),
+            or_(
+                and_(Lead.first_reply_at.between(*recent), ~_notified(Lead.id).exists()),
+                Lead.id.in_(_untold_quote_replies(Event.created_at.between(*recent))),
+            ),
         )
         .order_by(Lead.first_reply_at)
         .limit(200)

@@ -1,6 +1,7 @@
 import base64
 from decimal import Decimal
 from functools import lru_cache
+from pathlib import Path
 from typing import Literal, Self
 
 from pydantic import Field, field_validator, model_validator
@@ -23,12 +24,14 @@ class Settings(BaseSettings):
     email_backend: Literal["disabled", "log"] = "disabled"
     # "mock" pretends to send, so never use it on a server
     whatsapp_backend: Literal["disabled", "mock", "meta"] = "disabled"
+    meta_app_id: str = Field(default="", pattern=r"^\d*$")  # to upload the sample PDF
     meta_app_secret: str = ""
     meta_verify_token: str = ""
     # LeadLocker's own WhatsApp number, which alerts sellers. Without it, alerts go by email
     platform_wa_phone_id: str = ""
     platform_wa_waba_id: str = ""
     platform_wa_token: str = ""
+    uploads_dir: Path = Path("/var/leadlocker/uploads")
     meta_graph_version: str = Field(default="v26.0", pattern=r"^v\d+\.\d+$")
 
     # Lead scoring. Without keys, leads are scored by simple rules
@@ -53,9 +56,11 @@ class Settings(BaseSettings):
     @model_validator(mode="after")
     def check_meta(self) -> Self:
         if self.whatsapp_backend == "meta" and not (
-            self.meta_app_secret and self.meta_verify_token
+            self.meta_app_id and self.meta_app_secret and self.meta_verify_token
         ):
-            raise ValueError("WHATSAPP_BACKEND=meta needs META_APP_SECRET and META_VERIFY_TOKEN")
+            raise ValueError(
+                "WHATSAPP_BACKEND=meta needs META_APP_ID, META_APP_SECRET and META_VERIFY_TOKEN"
+            )
         return self
 
     @field_validator("fernet_key")

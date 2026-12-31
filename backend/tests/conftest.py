@@ -3,6 +3,7 @@
 import asyncio
 import os
 import subprocess
+import tempfile
 from datetime import datetime
 
 import asyncpg
@@ -21,6 +22,8 @@ os.environ["DATABASE_URL"] = f"{SERVER}/{TEST_DB}"
 os.environ["REDIS_URL"] = LIVE_REDIS_URL.rsplit("/", 1)[0] + f"/{PROCESS}"
 os.environ["PUBLIC_BASE_URL"] = "https://app.example.com"
 os.environ["WHATSAPP_BACKEND"] = "mock"
+os.environ["UPLOADS_DIR"] = tempfile.mkdtemp()
+os.environ["META_APP_ID"] = "123"
 os.environ["META_APP_SECRET"] = "test-app-secret"
 os.environ["META_VERIFY_TOKEN"] = "test-verify-token"
 

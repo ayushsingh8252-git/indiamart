@@ -8,15 +8,18 @@ Creates demo@example.com with the password "demo-leadlocker". Running it again s
 import asyncio
 import random
 import secrets
+import shutil
 from datetime import UTC, datetime, timedelta
+from uuid import uuid4
 
 from sqlalchemy import delete, func, select
 
 from app.config import get_settings
 from app.db import make_engine, make_sessionmaker
-from app.models import Event, Followup, Lead, Message, Seller, SellerSettings, WaTemplate
+from app.models import Event, Followup, Lead, Message, Quote, Seller, SellerSettings, WaTemplate
+from app.sample_pdf import make_pdf
 from app.security import encrypt, hash_password
-from app.services.guards import CHASES, IST, this_month
+from app.services.guards import CHASES, IST, QUOTE_CHASES, REMINDER_HOURS, this_month
 from app.services.scoring import Enquiry, by_rules, finish
 from app.services.templates import TEMPLATES, render, template_values
 
@@ -57,6 +60,66 @@ REPLIES = [
 ]
 
 
+def in_reminder_hours(due: datetime) -> datetime:
+    local = due.astimezone(IST)
+    if local.hour in REMINDER_HOURS:
+        return due
+    opening = local.replace(hour=REMINDER_HOURS.start, minute=0, second=0)
+    return opening if local < opening else opening + timedelta(days=1)
+
+
+async def add_demo_quotes(db, seller: Seller, leads: list[Lead], folder, now) -> None:
+    """Quotes for buyers who replied: two waiting, two answered, one won."""
+    (folder / str(seller.id)).mkdir(parents=True, exist_ok=True)
+    for i, (lead, state) in enumerate(
+        zip(leads, ("won", "replied", "replied", "sent", "sent"), strict=False)
+    ):
+        ids = {"lead_id": lead.id, "seller_id": seller.id}
+        amount, number = 18_500 + i * 7_250, f"DC-{101 + i}"
+        pdf_url = f"{seller.id}/{uuid4()}.pdf"
+        lines = ["QUOTATION", f"Quotation No: {number}", seller.company_name]
+        lines += [
+            f"To: {lead.buyer_name}, Mobile {lead.buyer_phone}",
+            lead.product_asked,
+            f"Grand Total Rs. {amount:,}.00",
+        ]
+        (folder / pdf_url).write_bytes(make_pdf(lines))
+        sent_at = lead.first_reply_at + timedelta(minutes=30)
+        answered_at = min(sent_at + timedelta(days=2, hours=5), now)
+        quote = Quote(
+            **ids,
+            quote_number=number,
+            amount=amount,
+            pdf_url=pdf_url,
+            status=state,
+            sent_at=sent_at,
+            won_at=answered_at if state == "won" else None,
+        )
+        db.add(quote)
+        await db.flush()
+        lead.status = {"sent": "quote_sent"}.get(state, state)
+        until = now if state == "sent" else answered_at
+        for kind, delay in QUOTE_CHASES.items():
+            due = in_reminder_hours(sent_at + delay)
+            followup = Followup(**ids, quote_id=quote.id, kind=kind, due_at=due)
+            db.add(followup)
+            if due < until:
+                name = f"{kind}_pdf" if f"{kind}_pdf" in TEMPLATES else kind
+                followup.status, followup.sent_at = "sent", due
+                body = render(name, template_values(lead, seller))
+                url = pdf_url if name != kind else None
+                message = {"template_name": name, "body": body, "media_url": url, "sent_at": due}
+                db.add(Message(**ids, direction="out", channel="whatsapp", **message))
+            elif state != "sent":
+                followup.status, followup.cancelled_reason = "cancelled", "buyer_replied"
+        if state != "sent":
+            text = "OK, please send the material" if state == "won" else "Is delivery included?"
+            message = {"direction": "in", "channel": "whatsapp", "body": text}
+            db.add(Message(**ids, **message, sent_at=answered_at))
+            payload = {"quote_id": str(quote.id)}
+            db.add(Event(**ids, type="quote_replied", payload=payload, created_at=answered_at))
+
+
 async def main() -> None:
     settings = get_settings()
     if settings.whatsapp_backend != "mock":
@@ -68,6 +131,7 @@ async def main() -> None:
         if old:
             await db.execute(delete(Event).where(Event.seller_id == old))
             await db.execute(delete(Seller).where(Seller.id == old))
+            shutil.rmtree(settings.uploads_dir / str(old), ignore_errors=True)
         seller = Seller(
             email=EMAIL,
             password_hash=await hash_password(PASSWORD),
@@ -105,6 +169,7 @@ async def main() -> None:
         kinds = ["untouched"] * UNTOUCHED + ["replied"] * REPLIED
         kinds += ["waiting"] * (LEADS - len(kinds))
         rng.shuffle(kinds)
+        answered: list[Lead] = []
         for i, kind in enumerate(kinds):
             created = month + (now - month) * ((i + rng.random()) / LEADS)
             city, state = rng.choice(PLACES)
@@ -145,7 +210,7 @@ async def main() -> None:
             replied = min(created + timedelta(hours=rng.randint(1, 60)), now)
             until = replied if kind == "replied" else now
             for chase, delay in CHASES.items():
-                due = sent + delay
+                due = in_reminder_hours(sent + delay)
                 if due < until:
                     history.append((chase, due))
                 else:
@@ -173,6 +238,7 @@ async def main() -> None:
                 )
             if kind == "replied":
                 lead.first_reply_at, lead.status = replied, "replied"
+                answered.append(lead)
                 db.add(
                     Message(
                         **ids,
@@ -182,6 +248,7 @@ async def main() -> None:
                         sent_at=replied,
                     )
                 )
+        await add_demo_quotes(db, seller, answered, settings.uploads_dir, now)
         await db.commit()
         count = await db.scalar(
             select(func.count()).select_from(Lead).where(Lead.seller_id == seller.id)

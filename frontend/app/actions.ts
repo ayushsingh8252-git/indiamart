@@ -28,6 +28,13 @@ const ERRORS: Record<string, MessageKey> = {
   catalogue_text: "error.catalogue_text",
   no_such_lead: "error.no_such_lead",
   nothing_to_send: "error.nothing_to_send",
+  no_such_quote: "error.no_such_lead",
+  amount: "error.amount",
+  quote_empty: "error.quote_empty",
+  not_a_pdf: "error.not_a_pdf",
+  pdf_too_big: "error.pdf_too_big",
+  buyer_not_found: "error.buyer_not_found",
+  lead_closed: "error.lead_closed",
   min_order_value: "error.min_order_value",
 };
 
@@ -175,4 +182,23 @@ export async function contacted(id: string, via: "call" | "whatsapp") {
   if (!UUID.test(id)) return;
   await send(`/leads/${id}/contacted`, { via });
   revalidatePath("/", "layout");
+}
+
+export async function addQuote(_: FormState, form: FormData): Promise<FormState> {
+  // Reading the PDF can take up to 10 seconds
+  const result = await send("/quotes/upload", form, 25_000);
+  if (result.error !== undefined) return { error: result.error };
+  const { lead_id } = await result.response.json();
+  revalidatePath("/", "layout");
+  redirect(`/leads/${lead_id}#quotes`);
+}
+
+export async function setQuoteAmount(_: FormState, form: FormData): Promise<FormState> {
+  const id = String(form.get("id"));
+  if (!UUID.test(id)) return { error: "error.no_such_lead" };
+  const amount = Number(String(form.get("amount")).replace(/[₹,\s]/g, "") || NaN);
+  if (!Number.isInteger(amount)) return { error: "error.amount" };
+  const { error } = await send(`/quotes/${id}/amount`, { amount });
+  revalidatePath("/", "layout");
+  return error ? { error } : { notice: "quote.saved" };
 }
