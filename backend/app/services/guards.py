@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models import (
     DndSuppression,
     Followup,
+    Invoice,
     Lead,
     Message,
     Quote,
@@ -44,7 +45,9 @@ QUOTE_CHASES = {
     "quote_d7": timedelta(days=7),
     "quote_d14": timedelta(days=14),
 }
-REMINDERS = CHASES | QUOTE_CHASES
+# Days counted from the date the invoice is due
+PAY_STEPS = {"pay_before_due": -1, "pay_on_due": 0, "pay_7d": 7, "pay_15d": 15}
+REMINDERS = {*CHASES, *QUOTE_CHASES, *PAY_STEPS}
 CHASE_GAP = timedelta(hours=12)
 MANUAL_GAP = timedelta(hours=1)  # when the seller presses "send now"
 # Reminders go out in these hours, Indian time. First replies go out at any hour
@@ -62,12 +65,18 @@ def price(category: str) -> Decimal:
 
 def waited(followup: Followup) -> timedelta:
     """How long a message is overdue, however often it was put off."""
-    planned = followup.created_at + REMINDERS.get(followup.kind, timedelta())
+    # Payment reminders follow the calendar; their created_at is already the planned time
+    planned = followup.created_at + (CHASES | QUOTE_CHASES).get(followup.kind, timedelta())
     return datetime.now(UTC) - planned
 
 
 def answered(followup: Followup, lead: Lead, quote: Quote | None) -> bool:
-    """Quotes usually go to buyers who have replied, so for those only a later reply counts."""
+    """Quotes usually go to buyers who have replied, so for those only a later reply counts.
+
+    Every reply cancels payment reminders, but new ones may be planned after it.
+    """
+    if followup.kind in PAY_STEPS:
+        return False
     if followup.kind in QUOTE_CHASES:
         return quote is None or quote.status != "sent"
     return lead.first_reply_at is not None
@@ -97,6 +106,7 @@ async def check_whatsapp(
     seller: Seller,
     template: WaTemplate | None,
     quote: Quote | None,
+    invoice: Invoice | None,
     connected: bool,
     manual: bool = False,
 ) -> Block | None:
@@ -107,8 +117,17 @@ async def check_whatsapp(
         return Block("buyer_replied")
     if lead.tier == "spam" or lead.status == "spam":
         return Block("lead_spam")
-    if lead.status in ("won", "lost"):
+    if lead.status == "lost" or (lead.status == "won" and followup.kind not in PAY_STEPS):
         return Block("lead_closed")
+    if followup.kind in PAY_STEPS:
+        if invoice is None or invoice.status != "unpaid":
+            return Block("invoice_paid" if invoice and invoice.status == "paid" else "disputed")
+        # The texts say whether the due date is ahead or behind, and must be true
+        is_late = now_in_india().date() > invoice.due_date
+        if is_late and PAY_STEPS[followup.kind] <= 0:
+            return Block("too_late")
+        if not is_late and PAY_STEPS[followup.kind] > 0:
+            return Block("not_due_yet", timedelta(days=1))
     if lead.automation_paused:
         return Block("lead_paused")
     settings = await db.get(SellerSettings, seller.id)
@@ -116,6 +135,8 @@ async def check_whatsapp(
         return Block("seller_paused")
     if followup.kind in QUOTE_CHASES and settings and not settings.quote_chase_enabled:
         return Block("quote_chase_off")
+    if followup.kind in PAY_STEPS and settings and not settings.payment_reminder_enabled:
+        return Block("payment_reminders_off")
     # Prices are only known for India, and a landline cannot receive WhatsApp.
     # Numbers with 55501 belong to the demo data and reach nobody
     if not re.fullmatch(r"\+91([6-9]\d{9}|55501\d{5})", lead.buyer_phone or ""):

@@ -57,11 +57,11 @@ async def receive(request: Request, config: Config, redis: Queue) -> dict[str, s
     except (ValueError, RecursionError):
         log.warning("Signed WhatsApp webhook was not JSON")
         return {"status": "ignored"}
-    for lead_id in await handle_webhook(request.app.state.sessionmaker, data):
+    for job in await handle_webhook(request.app.state.sessionmaker, data):
         try:
-            await redis.enqueue_job("alert_seller_of_reply", str(lead_id))
+            await redis.enqueue_job(*job)
         except (RedisError, OSError):
-            log.warning("Alert not queued; the regular check will send it")
+            log.warning("Follow-up work not queued; the regular check will do it")
     return {"status": "ok"}
 
 

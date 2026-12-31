@@ -6,15 +6,17 @@ To change a text, raise VERSION, because an approved template keeps its old word
 
 import logging
 import re
+from datetime import date
 from uuid import UUID
 
 from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.models import Lead, Seller, WaTemplate
+from app.models import Invoice, Lead, Seller, WaTemplate
 from app.sample_pdf import make_pdf
 from app.security import decrypt
+from app.services.guards import PAY_STEPS
 from app.services.whatsapp import Account, Document, WhatsApp, WhatsAppError
 
 log = logging.getLogger("arq.worker")
@@ -23,6 +25,9 @@ VERSION = 1
 LANGUAGE = "en"
 EXAMPLE = ["Prabhat", "Caustic Soda Flakes", "Asha Chemicals"]
 EXAMPLE_PRICE = "₹42-48 per kg"
+EXAMPLE_INVOICE = [
+    "Prabhat", "Asha Chemicals", "INV-17", "₹24,780", "15 Jan 2027", "https://example.com/pay/17",
+]  # fmt: skip
 # Meta looks at a sample before approving a message with a file
 SAMPLE_QUOTE = Document(
     "Quote.pdf",
@@ -75,6 +80,29 @@ TEMPLATES = {
         "Hi {{1}}, the quote for {{2}} from {{3}} will be closed now. "
         "Reply YES if you still need it, or STOP to end these messages."
     ),
+    # {{1}} buyer, {{2}} seller, {{3}} invoice number, {{4}} amount, {{5}} due date, {{6}} link
+    "pay_before_due": (
+        "Hi {{1}}, a reminder from {{2}}: invoice {{3}} for {{4}} is due on {{5}}. "
+        "How to pay: {{6}}\n"
+        "Reply here if you have a question, or STOP to end these messages."
+    ),
+    "pay_on_due": (
+        "Hi {{1}}, the due date of invoice {{3}} from {{2}} for {{4}} is {{5}}. "
+        "How to pay: {{6}}\n"
+        "Reply PAID if you have already paid, or STOP to end these messages."
+    ),
+    "pay_7d": (
+        "Hi {{1}}, invoice {{3}} from {{2}} for {{4}} was due on {{5}} and is not marked as paid. "
+        "How to pay: {{6}}\n"
+        "Please reply with your payment date, or PAID if you have already paid. "
+        "Reply STOP to end these messages."
+    ),
+    "pay_15d": (
+        "Hi {{1}}, invoice {{3}} from {{2}} for {{4}} is still open. It was due on {{5}}. "
+        "How to pay: {{6}}\n"
+        "The accounts team needs a payment date. Please reply with a date, "
+        "or PAID if you have already paid. Reply STOP to end these messages."
+    ),
 }
 # These carry the quote as a file, which needs a template of its own
 PDF_TEMPLATES = {"quote_d2_pdf", "quote_d7_pdf"}
@@ -86,6 +114,8 @@ def meta_name(name: str) -> str:
 
 
 def example_for(name: str) -> list[str]:
+    if name in PAY_STEPS:
+        return EXAMPLE_INVOICE
     return [*EXAMPLE, EXAMPLE_PRICE] if name == "first_reply_price" else EXAMPLE
 
 
@@ -101,6 +131,30 @@ def template_values(lead: Lead, seller: Seller) -> list[str]:
         one_line(name, "there"),
         one_line(lead.product_asked, "your requirement"),
         one_line(seller.company_name, "the seller"),
+    ]
+
+
+def rupees(amount: int) -> str:
+    """₹1,18,000: the last three digits, then groups of two."""
+    text = str(amount)
+    head, tail = text[:-3], text[-3:]
+    groups = re.sub(r"(?<=\d)(?=(\d\d)+$)", ",", head)
+    return f"₹{groups},{tail}" if head else f"₹{tail}"
+
+
+def indian_date(day: date) -> str:
+    return f"{day.day} {day:%b %Y}"
+
+
+def invoice_values(lead: Lead, seller: Seller, invoice: Invoice) -> list[str]:
+    name, _, company = template_values(lead, seller)
+    return [
+        name,
+        company,
+        one_line(invoice.invoice_number, "-"),
+        rupees(invoice.amount),
+        indian_date(invoice.due_date),
+        invoice.payment_link or "please see the invoice",
     ]
 
 

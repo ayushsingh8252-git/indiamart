@@ -2,7 +2,7 @@
 
 Helps IndiaMART sellers reply to every lead and chase every quote and payment on WhatsApp.
 
-**Status: Phase 7.** Sellers add the quotes they send, by PDF or by hand, and LeadLocker reminds the buyer on days 2, 4, 7 and 14. Sellers see their numbers and leads on a dashboard, and can act on each lead. Each new lead gets a quality score (hot, warm or cold, with a reason), a first WhatsApp reply, and reminders on days 1, 3 and 7. Any answer from the buyer cancels the reminders and alerts the seller. Locally, WhatsApp is simulated.
+**Status: Phase 8.** Sellers add invoices, and LeadLocker reminds the buyer 1 day before the due date, on the day, and 7 and 15 days after. It reads answers such as "paid" or "will pay on Monday", and shows the rupees recovered. Sellers also add the quotes they send, by PDF or by hand, and LeadLocker reminds the buyer on days 2, 4, 7 and 14. Sellers see their numbers and leads on a dashboard, and can act on each lead. Each new lead gets a quality score (hot, warm or cold, with a reason), a first WhatsApp reply, and reminders on days 1, 3 and 7. Any answer from the buyer cancels the reminders and alerts the seller. Locally, WhatsApp is simulated.
 
 ## Run it
 
@@ -41,6 +41,14 @@ docker compose exec api python -m app.seed
 Then log in as `demo@example.com` with the password `demo-leadlocker`. Running it again replaces that account and its 40 leads.
 
 To try a quote upload, open a lead with a quote, save its PDF, and upload it under "Add a quote".
+
+To try payments, open a lead that is not closed, choose "Add invoice", then "Send reminder now". Answer as the buyer, using the phone number shown on the lead:
+
+```sh
+docker compose exec api python -m app.dev_reply +9155501001XX "Payment done"
+```
+
+The invoice turns to "Paid" and "₹ recovered this month" goes up. "will pay in 10 days" moves the reminders, and "goods were damaged" stops them.
 
 ## Send yourself a test lead
 

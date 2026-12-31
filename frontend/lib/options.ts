@@ -27,4 +27,9 @@ export const OUTCOMES = [
   "not_an_indian_mobile", "buyer_opted_out", "whatsapp_not_connected", "template_not_approved",
   "too_soon", "hourly_limit", "budget_hit", "undeliverable",
   "quote_sent", "quote_chase_off", "waiting", "skipped", "failed",
+  "invoice_paid", "disputed", "too_late", "not_due_yet", "payment_reminders_off", "rescheduled",
 ] as const;
+
+// What a seller can do with an invoice; the names are also the paths in the API
+export const INVOICE_ACTIONS = ["paid", "unpaid", "restart", "delete"] as const;
+export type InvoiceAction = (typeof INVOICE_ACTIONS)[number];

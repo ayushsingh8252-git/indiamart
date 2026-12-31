@@ -1,6 +1,6 @@
 """The dashboard: numbers, the lead list, one lead, and what a seller can do with it."""
 
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from typing import Annotated, Literal
 from uuid import UUID
 
@@ -9,8 +9,9 @@ from pydantic import BaseModel, ConfigDict, Field, computed_field
 from sqlalchemy import and_, func, select
 
 from app.deps import CurrentSeller, Db
-from app.models import Event, Followup, Lead, Message, Quote
+from app.models import Event, Followup, Invoice, Lead, Message, Quote
 from app.services.guards import IST, this_month
+from app.services.invoices import money
 from app.services.lead_scoring import CATALOGUE_VIEW
 from app.services.outbound import cancel_followups, deliver, lock_lead
 from app.services.quotes import REPLACED, close_quotes, reopen_quote, was_answered, win_quote
@@ -65,9 +66,11 @@ class MessageOut(BaseModel):
 class FollowupOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
+    invoice_id: UUID | None
     kind: str
     status: str
     due_at: datetime
+    sent_at: datetime | None
     cancelled_reason: str | None
 
 
@@ -87,6 +90,18 @@ class QuoteOut(BaseModel):
         return self.pdf_url is not None
 
 
+class InvoiceOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    invoice_number: str
+    amount: int
+    due_date: date
+    status: str
+    paid_at: datetime | None
+    payment_link: str | None
+
+
 class LeadDetail(LeadRow):
     buyer_email: str | None
     buyer_state: str | None
@@ -97,6 +112,7 @@ class LeadDetail(LeadRow):
     messages: list[MessageOut]
     followups: list[FollowupOut]
     quotes: list[QuoteOut]
+    invoices: list[InvoiceOut]
 
 
 @router.get("/dashboard")
@@ -132,7 +148,10 @@ async def dashboard(seller: CurrentSeller, db: Db) -> dict:
             )
         )
     ).one()
-    return dict(row._mapping) | {"quotes": dict(quotes._mapping)}
+    return dict(row._mapping) | {
+        "quotes": dict(quotes._mapping),
+        "money": await money(db, seller.id, month),
+    }
 
 
 @router.get("/leads")
@@ -190,9 +209,12 @@ async def lead_detail(lead_id: UUID, seller: CurrentSeller, db: Db) -> LeadDetai
     first_reply_started = any(
         f.kind == "first_reply" and f.status in ("sending", "sent") for f in followups
     )
-    waiting = any(f.status == "scheduled" for f in followups)
+    waiting = any(f.status == "scheduled" and not f.invoice_id for f in followups)
     quotes = await db.scalars(
         select(Quote).where(Quote.lead_id == lead.id).order_by(Quote.sent_at.desc())
+    )
+    invoices = await db.scalars(
+        select(Invoice).where(Invoice.lead_id == lead.id).order_by(Invoice.created_at.desc())
     )
     row = {name: getattr(lead, name) for name in LeadDetail.model_fields if hasattr(lead, name)}
     return LeadDetail(
@@ -201,6 +223,7 @@ async def lead_detail(lead_id: UUID, seller: CurrentSeller, db: Db) -> LeadDetai
         messages=[MessageOut.model_validate(m) for m in messages],
         followups=[FollowupOut.model_validate(f) for f in followups],
         quotes=[QuoteOut.model_validate(q) for q in quotes],
+        invoices=[InvoiceOut.model_validate(i) for i in invoices],
     )
 
 
@@ -237,7 +260,7 @@ async def pause(data: PauseIn, lead: OwnLead, db: Db) -> None:
 async def won(lead: OwnLead, db: Db) -> None:
     lead.status = "won"
     await win_quote(db, lead.id)
-    await cancel_followups(db, [lead.id], "lead_closed")
+    await cancel_followups(db, [lead.id], "lead_closed", payments=False)
     log(db, lead, "lead_won")
     await db.commit()
 
@@ -281,7 +304,11 @@ async def send_now(lead: OwnLead, db: Db, request: Request) -> dict[str, str]:
     """Send the next message now. If the first reply never went out, send that."""
     followup = await db.scalar(
         select(Followup)
-        .where(Followup.lead_id == lead.id, Followup.status == "scheduled")
+        .where(
+            Followup.lead_id == lead.id,
+            Followup.status == "scheduled",
+            Followup.invoice_id.is_(None),  # these have their own button
+        )
         .order_by(Followup.due_at)
         .limit(1)
     )

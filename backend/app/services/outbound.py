@@ -17,10 +17,17 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.config import get_settings
-from app.models import Event, Followup, Lead, Message, Quote, Seller, WaTemplate
+from app.models import Event, Followup, Invoice, Lead, Message, Quote, Seller, WaTemplate
 from app.services import guards
 from app.services.catalogue import find_price
-from app.services.templates import PDF_TEMPLATES, account_for, meta_name, render, template_values
+from app.services.templates import (
+    PDF_TEMPLATES,
+    account_for,
+    invoice_values,
+    meta_name,
+    render,
+    template_values,
+)
 from app.services.whatsapp import Document, WhatsApp, WhatsAppError
 
 TEMPLATE_FOR_KIND = {
@@ -28,9 +35,10 @@ TEMPLATE_FOR_KIND = {
     "chase_d1": "followup_1",
     "chase_d3": "followup_1",
     "chase_d7": "followup_2",
-    **{kind: kind for kind in guards.QUOTE_CHASES},
+    **{kind: kind for kind in (*guards.QUOTE_CHASES, *guards.PAY_STEPS)},
 }
 log = logging.getLogger("arq.worker")
+ACTIVE = text("status = 'scheduled' AND invoice_id IS NULL")
 RETRY_IN = timedelta(minutes=5)
 TOKEN_EXPIRED = 190
 RETRY_AFTER_EXPIRY = timedelta(minutes=30)
@@ -42,39 +50,49 @@ async def lock_lead(db: AsyncSession, lead_id: UUID) -> Lead | None:
     return await db.scalar(select(Lead).where(Lead.id == lead_id).with_for_update(key_share=True))
 
 
-async def cancel_followups(db: AsyncSession, lead_ids: list[UUID], reason: str) -> int:
+async def cancel_followups(
+    db: AsyncSession, lead_ids: list[UUID], reason: str, payments: bool = True
+) -> int:
+    """`payments=False` keeps payment reminders, which do not depend on the sale."""
     result = await db.execute(
         update(Followup)
-        .where(Followup.lead_id.in_(lead_ids), Followup.status == "scheduled")
+        .where(
+            Followup.lead_id.in_(lead_ids),
+            Followup.status == "scheduled",
+            true() if payments else Followup.invoice_id.is_(None),
+        )
         .values(status="cancelled", cancelled_reason=reason)
     )
     return result.rowcount
 
 
-async def schedule_chases(db: AsyncSession, lead: Lead, first_reply: Followup) -> None:
-    """Three reminders, unless something happened while the first reply was going out."""
-    if lead.status != "first_sent":  # for example, the seller has sent a quote
-        return
-    answered = (
+async def wrote_since(db: AsyncSession, lead: Lead, followup: Followup) -> bool:
+    """Whether the buyer wrote after this message started to go out."""
+    answer = (
         select(Message.id)
         .join(Lead, Lead.id == Message.lead_id)
         .where(
             Lead.seller_id == lead.seller_id,
             Lead.buyer_phone == lead.buyer_phone,
             Message.direction == "in",
-            Message.sent_at >= first_reply.sent_at,
+            Message.sent_at >= followup.sent_at,
         )
     )
-    if lead.first_reply_at or await db.scalar(select(answered.exists())):
+    return bool(await db.scalar(select(answer.exists())))
+
+
+async def schedule_chases(db: AsyncSession, lead: Lead, first_reply: Followup) -> None:
+    """Three reminders, unless something happened while the first reply was going out."""
+    if lead.status != "first_sent":  # for example, the seller has sent a quote
+        return
+    if lead.first_reply_at or await wrote_since(db, lead, first_reply):
         return
     ids = {"seller_id": lead.seller_id, "lead_id": lead.id}
     for kind, delay in guards.CHASES.items():
         added = await db.scalar(
             insert(Followup)
             .values(**ids, kind=kind, due_at=func.now() + delay)
-            .on_conflict_do_nothing(
-                index_elements=["lead_id", "kind"], index_where=text("status = 'scheduled'")
-            )
+            .on_conflict_do_nothing(index_elements=["lead_id", "kind"], index_where=ACTIVE)
             .returning(Followup.id)
         )
         if added:
@@ -141,6 +159,9 @@ async def deliver(
                 name, template = "first_reply_price", with_price
                 values.append(price)
         quote = await db.get(Quote, followup.quote_id) if followup.quote_id else None
+        invoice = await db.get(Invoice, followup.invoice_id) if followup.invoice_id else None
+        if invoice:
+            values = invoice_values(lead, seller, invoice)
         document = pdf_url = None
         if quote and f"{name}_pdf" in PDF_TEMPLATES:
             with_pdf = await db.get(WaTemplate, (seller.id, f"{name}_pdf"))
@@ -158,6 +179,7 @@ async def deliver(
             seller,
             template,
             quote,
+            invoice,
             connected=account is not None,
             manual=manual,
         )
@@ -195,11 +217,18 @@ async def deliver(
         if lead is None:  # deleted meanwhile
             return Delivery("skipped")
         followup = await db.get(Followup, followup_id)
+        if followup is None:  # its invoice was deleted meanwhile
+            return Delivery("sent" if message_id else "failed")
         quote = await db.get(Quote, followup.quote_id) if followup.quote_id else None
         if error:
             await guards.add_usage(db, seller.id, "whatsapp", month, -1, -cost)
             expired = error.code == TOKEN_EXPIRED
             still_wanted = not guards.answered(followup, lead, quote)
+            if followup.invoice_id:
+                invoice = await db.get(Invoice, followup.invoice_id)
+                still_wanted = invoice.status == "unpaid" and not await wrote_since(
+                    db, lead, followup
+                )
             may_retry = error.retry or expired  # wait for the seller to connect again
             if may_retry and guards.waited(followup) < RETRY_FOR and still_wanted:
                 followup.status = "scheduled"
@@ -212,21 +241,22 @@ async def deliver(
                 db.add(Event(**ids, type="wa_failed", payload=payload))
         else:
             followup.status = "sent"
-            db.add(
-                Message(
-                    **ids,
-                    direction="out",
-                    channel="whatsapp",
-                    template_name=name,
-                    body=render(name, values),
-                    media_url=pdf_url,
-                    wa_message_id=message_id,
-                )
+            message = Message(
+                **ids,
+                direction="out",
+                channel="whatsapp",
+                template_name=name,
+                body=render(name, values),
+                media_url=pdf_url,
+                wa_message_id=message_id,
             )
+            db.add(message)
+            await db.flush()
             lead.first_contacted_at = lead.first_contacted_at or func.now()
             if lead.status in ("new", "scored"):
                 lead.status = "first_sent"
             payload = {"kind": followup.kind, "category": category}
+            payload |= {"followup_id": str(followup.id), "message_id": str(message.id)}
             db.add(Event(**ids, type="wa_sent", payload=payload))
             if followup.kind == "first_reply":
                 await schedule_chases(db, lead, followup)

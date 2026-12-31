@@ -31,7 +31,7 @@ async def add_quote(
 ) -> Quote:
     """Call with the lead locked. A new quote takes the place of an earlier one."""
     ids = {"seller_id": lead.seller_id, "lead_id": lead.id}
-    await cancel_followups(db, [lead.id], "quote_sent")
+    await cancel_followups(db, [lead.id], "quote_sent", payments=False)
     await db.execute(
         update(Quote)
         .where(Quote.lead_id == lead.id, Quote.status.in_(OPEN))

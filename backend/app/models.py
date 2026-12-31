@@ -135,6 +135,29 @@ class Quote(Base):
     lost_reason: Mapped[Str | None]
 
 
+class Invoice(Base):
+    """Money a buyer owes the seller."""
+
+    __tablename__ = "invoices"
+    __table_args__ = (
+        Index("ix_invoices_seller", "seller_id", "status"),
+        Index("ix_invoices_lead", "lead_id"),
+    )
+
+    id: Mapped[Id]
+    quote_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("quotes.id", ondelete="SET NULL"))
+    lead_id: Mapped[LeadId]
+    seller_id: Mapped[SellerId]
+    invoice_number: Mapped[Str]
+    amount: Mapped[int]  # rupees
+    due_date: Mapped[date]
+    status: Mapped[Str] = mapped_column(server_default="unpaid")  # unpaid | paid | disputed
+    paid_at: Mapped[Time | None]
+    paid_amount: Mapped[int | None]
+    payment_link: Mapped[Str | None]
+    created_at: Mapped[CreatedAt]
+
+
 class Followup(Base):
     __tablename__ = "followups"
     __table_args__ = (
@@ -146,14 +169,25 @@ class Followup(Base):
             "lead_id",
             "kind",
             unique=True,
-            postgresql_where=text("status = 'scheduled'"),
+            postgresql_where=text("status = 'scheduled' AND invoice_id IS NULL"),
         ),
+        Index(
+            "uq_followups_active_invoice",
+            "invoice_id",
+            "kind",
+            unique=True,
+            postgresql_where=text("status = 'scheduled' AND invoice_id IS NOT NULL"),
+        ),
+        Index("ix_followups_invoice", "invoice_id"),
     )
 
     id: Mapped[Id]
     lead_id: Mapped[LeadId]
     seller_id: Mapped[SellerId]
     quote_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("quotes.id", ondelete="CASCADE"))
+    invoice_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("invoices.id", ondelete="CASCADE")
+    )
     kind: Mapped[Str]
     due_at: Mapped[Time]
     # scheduled | sending | sent | cancelled | failed

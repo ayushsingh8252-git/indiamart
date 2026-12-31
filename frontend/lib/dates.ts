@@ -26,3 +26,18 @@ export function dateTime(date: string, lang: Lang): string {
     timeZone: "Asia/Kolkata",
   }).format(new Date(date));
 }
+
+/** For a day without a time, such as "2027-01-05". */
+export function dayOnly(date: string, lang: Lang): string {
+  return new Intl.DateTimeFormat(locale[lang], {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    timeZone: "UTC",
+  }).format(new Date(date));
+}
+
+/** As "2027-01-05", so that it can be compared with a due date. */
+export function todayInIndia(): string {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
+}

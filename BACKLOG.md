@@ -14,3 +14,6 @@ Not being built now.
 - **Quote validity date:** a `quotes.valid_until` column, so the day 7 text can say "valid till".
 - **A switch for quote reminders:** `quote_chase_enabled` works, but there is no settings page yet.
 - **Reading scanned quotes:** needs OCR.
+- **A switch for payment reminders:** `payment_reminder_enabled` works, but there is no settings page yet.
+- **Part payments:** an invoice is either paid or not. The buyer's message is passed on to the seller.
+- **Changing an invoice:** today it must be deleted and added again.

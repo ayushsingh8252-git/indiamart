@@ -32,6 +32,23 @@ Where the spec was unclear, outdated or in conflict, this is what we do instead.
 | 9 | When to call | 4 hours after the first follow-up with no reply. The spec gives three timings; Section 1 wins |
 | 12 | Landing page | "17 of 40" is shown as an example. "Works with" is plain text, with no logos until permission is given |
 
+## Phase 8
+
+- **Adding an invoice marks the lead as won.** Enquiry and quote reminders stop, payment reminders continue.
+- **Every reply stops all reminders first.** After that:
+  - "Paid" marks the invoice as paid. The seller is told to check the bank and can undo it.
+  - A promise with one clear date, at most 90 days ahead, plans new reminders from the day after it.
+  - A dispute stops the reminders until the seller restarts them.
+  - Anything else also leaves them stopped, and the seller is asked to decide.
+- **"Paid" is read strictly**, because it adds to the ₹ recovered. Part payments, cheques, questions, "will pay" and amounts that do not match are left to the seller.
+- **AI is only asked when simple rules are unsure.** It can suggest what the buyer means, but dates come from the buyer's own words, and it cannot overrule signs of doubt in the text.
+- **Several unpaid invoices:** "paid" and disputes count only if it is clear which invoice is meant. A promise covers all of them.
+- **₹ recovered** counts invoices paid within 30 days after our first payment reminder reached WhatsApp. Reminders that WhatsApp reports as undelivered do not count. The dashboard shows this month.
+- **Late payments** shows what is overdue now and what was collected late this month. The spec's "paid in 10 days" has no clear meaning, so it is not used.
+- **Reminders go out at 10:00 IST.** If an invoice is already late when it is added, the "due soon" texts are skipped and the late ones are at least 8 days apart.
+- **Message texts** are neutral and contain no threats. Without a payment link they say "please see the invoice".
+- **Invoices can be deleted** to correct typing mistakes, but not while they are marked as paid.
+
 ## Phase 7
 
 - **LeadLocker does not send the quote itself.** The seller sends it as before and adds it here. The reminders on days 2 and 7 carry a copy of the PDF, if there is one.

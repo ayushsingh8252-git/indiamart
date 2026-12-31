@@ -12,8 +12,9 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.models import DndSuppression, Event, Followup, Lead, Message, Quote, Seller, WaTemplate
-from app.services.guards import OPTED_OUT
+from app.services.guards import OPTED_OUT, PAY_STEPS
 from app.services.outbound import cancel_followups
+from app.services.payment_replies import meant, unpaid_invoices
 from app.services.quotes import close_quotes, mark_answered, reopen_quote
 
 STOP_WORDS = {"stop", "unsubscribe", "stop messages", "band karo", "बंद करो", "बंद करें", "रोकें"}
@@ -45,14 +46,25 @@ def is_stop(text: str) -> bool:
     return " ".join(re.sub(r"[.!,।*\"']", " ", text).casefold().split()) in STOP_WORDS
 
 
-async def handle_reply(db: AsyncSession, seller_id: UUID, message: Json) -> UUID | None:
-    """Returns the lead if the seller should be told: its first answer, or one to a quote."""
+Job = tuple[str, str]  # name of the worker's function, and its argument
+
+
+async def handle_reply(db: AsyncSession, seller_id: UUID, message: Json) -> Job | None:
+    """Returns what the worker should do next.
+
+    The seller is told about a first answer, an answer to a quote, and anything about money.
+    """
     message_id, context = message.get("id"), message.get("context")
     if not isinstance(message_id, str) or message.get("type") == "system":
         return None  # "system" is a notice from WhatsApp, not something the buyer wrote
     quoted_id = context.get("id") if isinstance(context, dict) else None
-    quoted_lead = None
+    quoted_lead = quoted_text = None
     if isinstance(quoted_id, str):
+        quoted_text = await db.scalar(
+            select(Message.body).where(
+                Message.wa_message_id == quoted_id, Message.seller_id == seller_id
+            )
+        )
         quoted_lead = await db.scalar(
             select(Lead)
             .join(Message, Message.lead_id == Lead.id)
@@ -98,10 +110,24 @@ async def handle_reply(db: AsyncSession, seller_id: UUID, message: Json) -> UUID
     )
     quote_waiting = set(waiting)
 
+    unpaid = [] if stop else await unpaid_invoices(db, seller_id, lead_ids)
+    planned = await db.scalars(
+        select(Followup.invoice_id).where(
+            Followup.lead_id.in_(lead_ids),
+            Followup.invoice_id.is_not(None),
+            Followup.status == "scheduled",
+        )
+    )
+    payment_planned = bool(planned.first())
+    if quoted_text and (one := meant(unpaid, quoted_text)):
+        unpaid = [one]
+    invoiced = {invoice.lead_id for invoice in unpaid}
+
     def relevance(lead: Lead) -> tuple:
         quoted = quoted_lead is not None and lead.id == quoted_lead.id
         contacted = lead.first_contacted_at is not None
-        return quoted, lead.id in quote_waiting, contacted, lead.created_at
+        waiting = lead.id in quote_waiting or lead.id in invoiced
+        return quoted, waiting, contacted, lead.created_at
 
     lead = max(leads, key=relevance)
     is_new = await db.scalar(
@@ -132,8 +158,39 @@ async def handle_reply(db: AsyncSession, seller_id: UUID, message: Json) -> UUID
         lead.status = "replied"
     payload = {"type": message.get("type"), "stop": stop, "followups_cancelled": cancelled}
     payload["to_quote"] = to_quote
-    db.add(Event(seller_id=seller_id, lead_id=lead.id, type="wa_received", payload=payload))
-    return lead.id if (first_answer or to_quote) and not stop else None
+    tell = (first_answer or to_quote) and not stop
+    if unpaid:
+        payload["message_id"] = str(is_new)
+        payload["invoices"] = [str(invoice.id) for invoice in unpaid]
+        payload["tell"] = tell or payment_planned
+    event = Event(seller_id=seller_id, lead_id=lead.id, type="wa_received", payload=payload)
+    db.add(event)
+    await db.flush()
+    if unpaid:
+        return "read_payment_reply", str(event.id)
+    return ("alert_seller_of_reply", str(lead.id)) if tell else None
+
+
+async def payment_reminder_failed(db: AsyncSession, message: Message, code: int | None) -> None:
+    """It never arrived, so a payment after it does not count as recovered by us."""
+    followup_id = await db.scalar(
+        select(Event.payload["followup_id"].astext).where(
+            Event.lead_id == message.lead_id,
+            Event.type == "wa_sent",
+            Event.payload["message_id"].astext == str(message.id),
+        )
+    )
+    if followup_id is None:
+        return
+    failed = await db.execute(
+        update(Followup)
+        .where(Followup.id == UUID(followup_id), Followup.status == "sent")
+        .values(status="failed", cancelled_reason=f"meta_{code}")
+    )
+    if failed.rowcount:
+        ids = {"seller_id": message.seller_id, "lead_id": message.lead_id}
+        payload = {"kind": message.template_name, "code": code}
+        db.add(Event(**ids, type="wa_failed", payload=payload))
 
 
 async def handle_failure(db: AsyncSession, seller_id: UUID, status: Json) -> None:
@@ -143,12 +200,14 @@ async def handle_failure(db: AsyncSession, seller_id: UUID, status: Json) -> Non
     message = await db.scalar(
         select(Message).where(Message.wa_message_id == status["id"], Message.seller_id == seller_id)
     )
+    code = next((e.get("code") for e in dicts(status.get("errors"))), None)
+    if message and message.template_name in PAY_STEPS:
+        await payment_reminder_failed(db, message, code)
     if message is None or message.template_name not in ("first_reply", "first_reply_price"):
         return
     lead = await db.scalar(
         select(Lead).where(Lead.id == message.lead_id).with_for_update(key_share=True)
     )
-    code = next((e.get("code") for e in dicts(status.get("errors"))), None)
     failed = await db.execute(
         update(Followup)
         .where(
@@ -186,12 +245,12 @@ async def handle_template(db: AsyncSession, field: str, value: Json) -> None:
         )
 
 
-async def handle_webhook(sessionmaker: async_sessionmaker[AsyncSession], data: Any) -> list[UUID]:
+async def handle_webhook(sessionmaker: async_sessionmaker[AsyncSession], data: Any) -> list[Job]:
     """Commits after each item, so one retry does not have to redo everything.
 
-    Returns the leads that answered for the first time.
+    Returns what the worker should do next.
     """
-    answered: list[UUID] = []
+    jobs: list[Job] = []
     entries = dicts(data.get("entry")) if isinstance(data, dict) else []
     for change in (c for entry in entries for c in dicts(entry.get("changes"))):
         field, value = change.get("field"), change.get("value")
@@ -207,11 +266,11 @@ async def handle_webhook(sessionmaker: async_sessionmaker[AsyncSession], data: A
                 if seller_id is None:
                     continue
                 for message in dicts(value.get("messages")):
-                    lead_id = await handle_reply(db, seller_id, message)
+                    job = await handle_reply(db, seller_id, message)
                     await db.commit()
-                    if lead_id:
-                        answered.append(lead_id)
+                    if job:
+                        jobs.append(job)
                 for status in dicts(value.get("statuses")):
                     await handle_failure(db, seller_id, status)
                     await db.commit()
-    return answered
+    return jobs

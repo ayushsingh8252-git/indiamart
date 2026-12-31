@@ -592,7 +592,7 @@ def test_texts_follow_metas_rules(name):
     assert len(body) <= 1024 and not body.startswith("{{") and not body.endswith("}}")
     text = render(name, example_for(name))
     assert "{{" not in text and all(value in text for value in example_for(name))
-    assert "₹" not in body and "STOP" in text
+    assert "₹" not in body and "STOP" in text and "\n\n" not in text
 
 
 def test_values_are_safe():

@@ -4,7 +4,7 @@ Sent from LeadLocker's WhatsApp number; by email if that is not possible.
 """
 
 import logging
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from typing import NamedTuple
 from uuid import UUID
 
@@ -14,9 +14,9 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import aliased
 
 from app.email import EmailSender
-from app.models import Event, Lead, Seller
+from app.models import Event, Invoice, Lead, Seller
 from app.services.guards import IST, add_usage, price, this_month
-from app.services.templates import LANGUAGE, fill, meta_name, one_line
+from app.services.templates import LANGUAGE, fill, indian_date, meta_name, one_line, rupees
 from app.services.whatsapp import Account, WhatsApp, WhatsAppError
 
 log = logging.getLogger("arq.worker")
@@ -33,11 +33,30 @@ _REPLY = (
 SELLER_TEMPLATES = {
     "seller_hot_reply": f"🔥 HOT {_REPLY}",
     "seller_reply": f"A {_REPLY}",
+    "seller_payment_paid": (
+        "Payment update: {{1}} says invoice {{2}} for {{3}} is paid, "
+        "so LeadLocker marked it as paid. "
+        "Please check your bank. If the money has not arrived, press Undo at {{4}} on LeadLocker."
+    ),
+    "seller_payment_promise": (
+        "Payment update: {{1}} promised to pay invoice {{2}} for {{3}} by {{5}}. "
+        "The next reminder goes out after that day. See {{4}} on LeadLocker."
+    ),
+    "seller_payment_dispute": (
+        "Payment problem: {{1}} does not agree with invoice {{2}} for {{3}}. "
+        "Reminders have stopped. "
+        "Please call the buyer today. See the message at {{4}} on LeadLocker."
+    ),
+    "seller_payment_reply": (
+        "Payment update: {{1}} answered about invoice {{2}} for {{3}}. Reminders have stopped. "
+        "Read the message at {{4}} on LeadLocker and decide what to do next."
+    ),
     "seller_whatsapp_expired": (
         "LeadLocker cannot send your WhatsApp messages, because your WhatsApp access has expired. "
         "Your leads are waiting. Please connect again at {{1}} today."
     ),
 }
+PAYMENT_EXAMPLE = ["Prabhat", "INV-17", "₹24,780", "https://example.com"]
 SELLER_EXAMPLES = {
     "seller_hot_reply": [
         "Prabhat",
@@ -47,11 +66,19 @@ SELLER_EXAMPLES = {
         "https://example.com",
     ],
     "seller_reply": ["Prabhat", "Caustic Soda", "Noida", "+919812345678", "https://example.com"],
+    "seller_payment_paid": PAYMENT_EXAMPLE,
+    "seller_payment_promise": [*PAYMENT_EXAMPLE, "15 Jan 2027"],
+    "seller_payment_dispute": PAYMENT_EXAMPLE,
+    "seller_payment_reply": PAYMENT_EXAMPLE,
     "seller_whatsapp_expired": ["https://example.com"],
 }
 SUBJECTS = {
     "seller_hot_reply": "HOT lead replied",
     "seller_reply": "A lead replied",
+    "seller_payment_paid": "A buyer says an invoice is paid",
+    "seller_payment_promise": "A buyer promised to pay",
+    "seller_payment_dispute": "A buyer does not agree with an invoice",
+    "seller_payment_reply": "A buyer answered about an invoice",
     "seller_whatsapp_expired": "Please connect WhatsApp again",
 }
 
@@ -160,6 +187,59 @@ async def alert_reply(c: Channels, lead_id: UUID) -> None:
         lead_id,
         DAILY_LIMIT if hot else DAILY_LIMIT - KEPT_FOR_HOT,
     )
+
+
+def _untold_payments(*where):
+    """Replies about invoices, which the seller has not been told about yet."""
+    told = aliased(Event)
+    later = select(told.id).where(
+        told.lead_id == Event.lead_id, told.type == "seller_notified", told.id > Event.id
+    )
+    return (
+        select(Event)
+        .where(
+            Event.type == "payment_reply",
+            Event.payload["tell"].astext == "true",
+            ~later.exists(),
+            *where,
+        )
+        .order_by(Event.id.desc())
+    )
+
+
+async def alert_payment(c: Channels, lead_id: UUID) -> None:
+    if not await c.redis.set(f"alerting:payment:{lead_id}", 1, nx=True, ex=CLAIM_SECONDS):
+        return
+    async with c.sessionmaker() as db:
+        event = await db.scalar(_untold_payments(Event.lead_id == lead_id).limit(1))
+        if event is None:
+            return
+        lead = await db.get(Lead, lead_id)
+        seller = await db.get(Seller, lead.seller_id)
+        ids = [UUID(i) for i in event.payload["invoices"]]
+        invoices = (
+            await db.scalars(select(Invoice).where(Invoice.id.in_(ids)).order_by(Invoice.due_date))
+        ).all()
+    if not invoices:  # deleted meanwhile
+        return
+    intent = event.payload["intent"]
+    values = [
+        one_line(lead.buyer_name, "a buyer"),
+        one_line(", ".join(i.invoice_number for i in invoices), "-"),
+        rupees(sum(i.amount for i in invoices)),
+        f"{c.base_url}/leads/{invoices[0].lead_id}",
+    ]
+    if intent == "promise":
+        values.append(indian_date(date.fromisoformat(event.payload["promised"])))
+    name = "seller_payment_reply" if intent == "other" else f"seller_payment_{intent}"
+    payload = {"kind": "payment", "intent": intent}
+    await _alert(c, seller, name, values, payload, lead_id, DAILY_LIMIT)
+
+
+async def payments_without_alert(db: AsyncSession) -> list[UUID]:
+    recent = func.now() - timedelta(hours=1), func.now() - timedelta(seconds=20)
+    events = await db.scalars(_untold_payments(Event.created_at.between(*recent)).limit(200))
+    return list({event.lead_id for event in events})
 
 
 async def alert_whatsapp_expired(c: Channels, seller_id: UUID) -> None:

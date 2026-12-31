@@ -8,13 +8,7 @@ import { Field, Input } from "@/components/ui/field";
 import type { LeadDetail, Quote } from "@/lib/api";
 import { dateTime } from "@/lib/dates";
 import { getLang, getTranslator } from "@/lib/i18n";
-import { cn } from "@/lib/utils";
-
-const rupees = new Intl.NumberFormat("en-IN", {
-  style: "currency",
-  currency: "INR",
-  maximumFractionDigits: 0,
-});
+import { cn, rupees } from "@/lib/utils";
 
 const summary = "min-h-11 cursor-pointer py-2.5 font-medium";
 
@@ -37,7 +31,7 @@ async function QuoteItem({ quote }: { quote: Quote }) {
         </span>
         {quote.amount !== null && (
           <span className={cn(!replaced && "text-xl font-bold")}>
-            {rupees.format(quote.amount)}
+            {rupees(quote.amount)}
           </span>
         )}
       </div>

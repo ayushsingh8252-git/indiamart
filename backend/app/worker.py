@@ -15,14 +15,17 @@ from app.models import AuthToken, Followup, Lead, Seller, WaTemplate, WebhookInb
 from app.security import sha256
 from app.services.alerts import (
     Channels,
+    alert_payment,
     alert_reply,
     alert_whatsapp_expired,
+    payments_without_alert,
     replies_without_alert,
 )
 from app.services.guards import IST
 from app.services.lead_scoring import score_lead
 from app.services.llm import make_llm
 from app.services.outbound import deliver
+from app.services.payment_replies import read_reply, unread_replies
 from app.services.templates import TEMPLATES, sync_templates
 from app.services.whatsapp import make_whatsapp, platform_account
 
@@ -113,11 +116,27 @@ async def alert_seller_of_reply(ctx: dict, lead_id: str) -> None:
     await alert_reply(channels(ctx), UUID(lead_id))
 
 
+async def read_payment_reply(ctx: dict, event_id: str) -> None:
+    lead_id = await read_reply(ctx["sessionmaker"], ctx["llm"], int(event_id))
+    if lead_id:
+        await alert_seller_of_payment(ctx, str(lead_id))
+
+
+async def alert_seller_of_payment(ctx: dict, lead_id: str) -> None:
+    await alert_payment(channels(ctx), UUID(lead_id))
+
+
 async def queue_missed_alerts(ctx: dict) -> None:
     async with ctx["sessionmaker"]() as db:
         ids = await replies_without_alert(db)
+        unread = await unread_replies(db)
+        payments = await payments_without_alert(db)
     for lead_id in ids:
         await ctx["redis"].enqueue_job("alert_seller_of_reply", str(lead_id))
+    for event_id in unread:
+        await ctx["redis"].enqueue_job("read_payment_reply", str(event_id))
+    for lead_id in payments:
+        await ctx["redis"].enqueue_job("alert_seller_of_payment", str(lead_id))
 
 
 async def queue_due_followups(ctx: dict) -> None:
@@ -242,6 +261,8 @@ class WorkerSettings:
         score_and_reply,
         send_followup,
         alert_seller_of_reply,
+        read_payment_reply,
+        alert_seller_of_payment,
         sync_seller_templates,
     ]
     cron_jobs = [

@@ -6,6 +6,7 @@ import type { ReactNode } from "react";
 import { loseLead, sendNow, updateLead } from "@/app/actions";
 import { ActionForm } from "@/components/action-form";
 import { ContactLinks } from "@/components/contact-links";
+import { Invoices } from "@/components/invoices";
 import { Quotes } from "@/components/quotes";
 import { ScoreBadge, StatusLabel } from "@/components/lead-badges";
 import { Card } from "@/components/page";
@@ -51,6 +52,21 @@ async function Thread({ messages }: { messages: LeadDetail["messages"] }) {
   );
 }
 
+/** Payment reminders are planned again after each reply. Shows the cancelled ones only if nothing replaced them. */
+function withoutReplaced(followups: LeadDetail["followups"]) {
+  return followups.filter(
+    (f, i) =>
+      !f.invoice_id ||
+      f.status !== "cancelled" ||
+      !followups.some(
+        (other, j) =>
+          other.invoice_id === f.invoice_id &&
+          other.kind === f.kind &&
+          (other.status !== "cancelled" || j > i),
+      ),
+  );
+}
+
 async function Reminders({ followups }: { followups: LeadDetail["followups"] }) {
   const [t, lang] = await Promise.all([getTranslator(), getLang()]);
   if (!followups.length) {
@@ -58,14 +74,14 @@ async function Reminders({ followups }: { followups: LeadDetail["followups"] }) 
   }
   return (
     <ul className="flex flex-col divide-y divide-border">
-      {followups.map(({ kind, status, due_at, cancelled_reason }) => (
-        <li key={kind + due_at} className="py-3 first:pt-0 last:pb-0">
+      {followups.map(({ kind, status, due_at, sent_at, cancelled_reason }, i) => (
+        <li key={i} className="py-3 first:pt-0 last:pb-0">
           <div className="flex flex-wrap justify-between gap-x-4">
             <span className="font-medium">{t(`kind.${kind}`)}</span>
             <span>{t(`followup.${status}`)}</span>
           </div>
           <p className="text-muted-foreground">
-            {cancelled_reason ? t(reasonKey(cancelled_reason)) : dateTime(due_at, lang)}
+            {cancelled_reason ? t(reasonKey(cancelled_reason)) : dateTime(sent_at ?? due_at, lang)}
           </p>
         </li>
       ))}
@@ -85,7 +101,7 @@ async function Actions({ lead }: { lead: LeadDetail }) {
   if (["won", "lost", "spam"].includes(lead.status)) {
     return (
       <>
-        <p>{t("lead.closed")}</p>
+        <p>{t(lead.status === "won" ? "lead.closed.won" : "lead.closed")}</p>
         {simple("reopen", "lead.reopen", "secondary")}
       </>
     );
@@ -162,13 +178,13 @@ export default async function LeadPage({ params }: { params: Promise<{ id: strin
         <StatusLabel status={lead.status} />
         {lead.is_repeat && <span className="text-muted-foreground">{t("lead.repeat")}</span>}
       </div>
-          <Card>
-            <h2 className="text-muted-foreground">{t("lead.score")}</h2>
-            <div className="flex flex-wrap items-center gap-3 text-xl">
-              <ScoreBadge lead={lead} />
-              <span className="min-w-0 text-lg break-words">{lead.score_reason}</span>
-            </div>
-          </Card>
+      <Card>
+        <h2 className="text-muted-foreground">{t("lead.score")}</h2>
+        <div className="flex flex-wrap items-center gap-3 text-xl">
+          <ScoreBadge lead={lead} />
+          <span className="min-w-0 text-lg break-words">{lead.score_reason}</span>
+        </div>
+      </Card>
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
         <div className="flex min-w-0 flex-col gap-4">
           <Card>
@@ -200,7 +216,7 @@ export default async function LeadPage({ params }: { params: Promise<{ id: strin
           </Card>
           <Card>
             <h2 className="text-lg font-bold">{t("lead.reminders")}</h2>
-            <Reminders followups={lead.followups} />
+            <Reminders followups={withoutReplaced(lead.followups)} />
           </Card>
         </div>
         {/* On a phone the actions come first */}
@@ -214,7 +230,10 @@ export default async function LeadPage({ params }: { params: Promise<{ id: strin
             )}
             <Actions lead={lead} />
           </Card>
+          {/* Once the order is won, getting paid matters most */}
+          {lead.status === "won" && <Invoices lead={lead} />}
           <Quotes lead={lead} />
+          {lead.status !== "won" && <Invoices lead={lead} />}
         </div>
       </div>
     </>

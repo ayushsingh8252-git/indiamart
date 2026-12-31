@@ -14,7 +14,7 @@ import { Card } from "@/components/page";
 import { buttonVariants } from "@/components/ui/button";
 import { getLeads, getNumbers, type Numbers } from "@/lib/api";
 import { getTranslator } from "@/lib/i18n";
-import { cn } from "@/lib/utils";
+import { cn, rupees } from "@/lib/utils";
 
 type Search = { filter?: string; sort?: string; page?: string };
 
@@ -32,20 +32,25 @@ function Tile({ label, icon, children }: { label: string; icon?: ReactNode; chil
 
 async function NumberTiles({ numbers }: { numbers: Numbers }) {
   const t = await getTranslator();
-  const { received, touched_quickly, replies, quotes } = numbers;
+  const { received, touched_quickly, replies, quotes, money } = numbers;
   const icon = "mt-0.5 size-5 shrink-0 text-primary";
   const big = "text-3xl font-bold lg:text-4xl";
-  // Payments are not built yet, and ₹0 would read as a result
-  const soon = <span className="font-medium text-muted-foreground">{t("soon")}</span>;
   return (
     <>
-      <dl className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <div className="col-span-2 flex flex-col justify-between gap-2 rounded-lg border-2 border-success bg-success/10 p-4 lg:order-last lg:col-span-1">
-          <dt className="flex items-start gap-2 font-medium">
-            <IndianRupee aria-hidden className="mt-0.5 size-5 shrink-0 text-success" />
+      <dl className="grid grid-cols-2 gap-3 lg:grid-cols-3">
+        <div className="col-span-full flex flex-col gap-1 rounded-lg border-2 border-success bg-background p-4 shadow-sm">
+          <dt className="flex items-start gap-2 text-lg font-medium">
+            <IndianRupee aria-hidden className="mt-0.5 size-6 shrink-0 text-success" />
             {t("numbers.recovered")}
           </dt>
-          <dd className="text-2xl font-bold">{t("soon")}</dd>
+          <dd>
+            <span className="block text-4xl font-bold text-success sm:text-5xl">
+              {rupees(money.recovered)}
+            </span>
+            <span className="text-muted-foreground">
+              {t(money.invoices ? "numbers.recovered.how" : "numbers.recovered.none")}
+            </span>
+          </dd>
         </div>
         <Tile label={t("numbers.received")} icon={<Inbox aria-hidden className={icon} />}>
           <span className={big}>{received}</span>
@@ -89,7 +94,16 @@ async function NumberTiles({ numbers }: { numbers: Numbers }) {
             </Link>
           )}
         </Tile>
-        <Tile label={t("numbers.overdue")}>{soon}</Tile>
+        <Tile label={t("numbers.overdue")}>
+          <span className="block">
+            <span className="text-2xl font-bold">{rupees(money.overdue)}</span>{" "}
+            {t("numbers.overdue.open")}
+          </span>
+          <span className="block">
+            <span className="text-2xl font-bold">{rupees(money.overdue_paid)}</span>{" "}
+            {t("numbers.overdue.paid")}
+          </span>
+        </Tile>
       </dl>
     </>
   );

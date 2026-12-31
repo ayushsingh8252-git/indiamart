@@ -16,12 +16,23 @@ from sqlalchemy import delete, func, select
 
 from app.config import get_settings
 from app.db import make_engine, make_sessionmaker
-from app.models import Event, Followup, Lead, Message, Quote, Seller, SellerSettings, WaTemplate
+from app.models import (
+    Event,
+    Followup,
+    Invoice,
+    Lead,
+    Message,
+    Quote,
+    Seller,
+    SellerSettings,
+    WaTemplate,
+)
 from app.sample_pdf import make_pdf
 from app.security import encrypt, hash_password
-from app.services.guards import CHASES, IST, QUOTE_CHASES, REMINDER_HOURS, this_month
+from app.services.guards import CHASES, IST, PAY_STEPS, QUOTE_CHASES, REMINDER_HOURS, this_month
+from app.services.invoices import SEND_AT
 from app.services.scoring import Enquiry, by_rules, finish
-from app.services.templates import TEMPLATES, render, template_values
+from app.services.templates import TEMPLATES, invoice_values, render, template_values
 
 EMAIL, PASSWORD = "demo@example.com", "demo-leadlocker"
 LEADS, UNTOUCHED, REPLIED = 40, 17, 9
@@ -118,6 +129,49 @@ async def add_demo_quotes(db, seller: Seller, leads: list[Lead], folder, now) ->
             db.add(Message(**ids, **message, sent_at=answered_at))
             payload = {"quote_id": str(quote.id)}
             db.add(Event(**ids, type="quote_replied", payload=payload, created_at=answered_at))
+
+
+async def add_demo_invoices(db, seller: Seller, leads: list[Lead], now, month) -> None:
+    """One paid after a reminder, one overdue, one that is due soon."""
+    today = now.astimezone(IST).date()
+    link = "https://pay.example.com/inv-203"
+    for i, (lead, days, url) in enumerate(
+        zip(leads, (-3, -8, 5), (None, None, link), strict=False)
+    ):
+        ids = {"lead_id": lead.id, "seller_id": seller.id}
+        paid_at = max(now - timedelta(hours=2), month) if i == 0 else None
+        quote_id = await db.scalar(select(Quote.id).where(Quote.lead_id == lead.id))
+        amount = (18_500, 42_300, 27_900)[i]
+        invoice = Invoice(
+            **ids,
+            quote_id=quote_id,
+            invoice_number=f"INV-{201 + i}",
+            amount=amount,
+            due_date=today + timedelta(days=days),
+            payment_link=url,
+            status="paid" if paid_at else "unpaid",
+            paid_at=paid_at,
+            paid_amount=amount if paid_at else None,
+        )
+        db.add(invoice)
+        await db.flush()
+        lead.status = "won"
+        for kind, offset in PAY_STEPS.items():
+            due = datetime.combine(invoice.due_date + timedelta(days=offset), SEND_AT)
+            followup = Followup(**ids, invoice_id=invoice.id, kind=kind, due_at=due)
+            db.add(followup)
+            if due < (paid_at or now):
+                followup.status, followup.sent_at = "sent", due
+                body = render(kind, invoice_values(lead, seller, invoice))
+                message = {"template_name": kind, "body": body, "sent_at": due}
+                db.add(Message(**ids, direction="out", channel="whatsapp", **message))
+            elif paid_at:
+                followup.status, followup.cancelled_reason = "cancelled", "buyer_replied"
+        if paid_at:
+            message = {"direction": "in", "channel": "whatsapp", "body": "Payment done"}
+            db.add(Message(**ids, **message, sent_at=paid_at))
+            payload = {"invoice_id": str(invoice.id), "source": "buyer"}
+            db.add(Event(**ids, type="payment_received", payload=payload, created_at=paid_at))
 
 
 async def main() -> None:
@@ -249,6 +303,7 @@ async def main() -> None:
                     )
                 )
         await add_demo_quotes(db, seller, answered, settings.uploads_dir, now)
+        await add_demo_invoices(db, seller, [answered[0], *answered[5:7]], now, month)
         await db.commit()
         count = await db.scalar(
             select(func.count()).select_from(Lead).where(Lead.seller_id == seller.id)

@@ -83,6 +83,7 @@ export type Numbers = {
   replies: number;
   untouched: number;
   quotes: { sent: number; chased: number; replied: number; won: number };
+  money: { invoices: number; recovered: number; overdue: number; overdue_paid: number };
 };
 
 export type LeadStatus =
@@ -123,12 +124,24 @@ export type LeadDetail = Lead & {
   }[];
   followups: {
     kind: "first_reply" | "chase_d1" | "chase_d3" | "chase_d7"
-      | "quote_d2" | "quote_d4" | "quote_d7" | "quote_d14";
+      | "quote_d2" | "quote_d4" | "quote_d7" | "quote_d14"
+      | "pay_before_due" | "pay_on_due" | "pay_7d" | "pay_15d";
+    invoice_id: string | null;
     status: "scheduled" | "sending" | "sent" | "cancelled" | "failed";
     due_at: string;
+    sent_at: string | null;
     cancelled_reason: string | null;
   }[];
   quotes: Quote[];
+  invoices: Invoice[];
+};
+
+export type Invoice = {
+  id: string;
+  invoice_number: string;
+  amount: number;
+  due_date: string;
+  status: "unpaid" | "paid" | "disputed";
 };
 
 export type Quote = {
@@ -168,7 +181,8 @@ export type WhatsApp = {
   templates: {
     name:
       | "first_reply" | "first_reply_price" | "followup_1" | "followup_2" | "quote_d2"
-      | "quote_d2_pdf" | "quote_d4" | "quote_d7" | "quote_d7_pdf" | "quote_d14";
+      | "quote_d2_pdf" | "quote_d4" | "quote_d7" | "quote_d7_pdf" | "quote_d14"
+      | "pay_before_due" | "pay_on_due" | "pay_7d" | "pay_15d";
     status: string;
   }[];
 };

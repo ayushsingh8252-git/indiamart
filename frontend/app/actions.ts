@@ -6,7 +6,7 @@ import { redirect } from "next/navigation";
 
 import { api, clearSession, requireSeller, saveSession, UUID } from "@/lib/api";
 import { getLang, type MessageKey } from "@/lib/i18n";
-import { LOST_REASONS, OUTCOMES, STEPS, type Step } from "@/lib/options";
+import { INVOICE_ACTIONS, LOST_REASONS, OUTCOMES, STEPS, type Step } from "@/lib/options";
 
 export type FormState = { error?: MessageKey; notice?: MessageKey; done?: boolean };
 
@@ -36,6 +36,12 @@ const ERRORS: Record<string, MessageKey> = {
   buyer_not_found: "error.buyer_not_found",
   lead_closed: "error.lead_closed",
   min_order_value: "error.min_order_value",
+  no_such_invoice: "error.no_such_invoice",
+  invoice_exists: "error.invoice_exists",
+  invoice_paid: "error.invoice_paid",
+  invoice_number: "error.invoice_number",
+  due_date: "error.due_date",
+  payment_link: "error.payment_link",
 };
 
 type Result = { response: Response; error?: undefined } | { error: MessageKey };
@@ -172,7 +178,11 @@ export async function sendNow(_: FormState, form: FormData): Promise<FormState> 
   // WhatsApp itself can take up to 10 seconds
   const result = await changeLead(form, "send", {}, 20_000);
   if (result.error !== undefined || !("response" in result)) return { error: result.error };
-  const { outcome } = await result.response.json();
+  return tellOutcome(result.response);
+}
+
+async function tellOutcome(response: Response): Promise<FormState> {
+  const { outcome } = await response.json();
   if (outcome === "sent") return { notice: "send.sent" };
   const known = OUTCOMES.find((o) => o === outcome);
   return { error: known ? `reason.${known}` : "reason.failed" };
@@ -193,12 +203,55 @@ export async function addQuote(_: FormState, form: FormData): Promise<FormState>
   redirect(`/leads/${lead_id}#quotes`);
 }
 
+function readAmount(form: FormData): number | null {
+  const amount = Number(String(form.get("amount")).replace(/[₹,\s]/g, "") || NaN);
+  return Number.isInteger(amount) ? amount : null;
+}
+
 export async function setQuoteAmount(_: FormState, form: FormData): Promise<FormState> {
   const id = String(form.get("id"));
   if (!UUID.test(id)) return { error: "error.no_such_lead" };
-  const amount = Number(String(form.get("amount")).replace(/[₹,\s]/g, "") || NaN);
-  if (!Number.isInteger(amount)) return { error: "error.amount" };
+  const amount = readAmount(form);
+  if (amount === null) return { error: "error.amount" };
   const { error } = await send(`/quotes/${id}/amount`, { amount });
   revalidatePath("/", "layout");
   return error ? { error } : { notice: "quote.saved" };
+}
+
+export async function addInvoice(_: FormState, form: FormData): Promise<FormState> {
+  const { lead_id, payment_link, ...details } = pick(
+    form,
+    "lead_id",
+    "invoice_number",
+    "due_date",
+    "payment_link",
+  );
+  if (!UUID.test(lead_id)) return { error: "error.no_such_lead" };
+  const amount = readAmount(form);
+  if (amount === null) return { error: "error.amount" };
+  const { error } = await send(`/leads/${lead_id}/invoices`, {
+    ...details,
+    amount,
+    payment_link: payment_link.trim() || null,
+  });
+  revalidatePath("/", "layout");
+  // Its own text: the shared one speaks about a quote
+  return { error: error === "error.lead_closed" ? "error.lead_closed.invoice" : error };
+}
+
+export async function changeInvoice(_: FormState, form: FormData): Promise<FormState> {
+  const id = String(form.get("id"));
+  const action = INVOICE_ACTIONS.find((a) => a === form.get("do"));
+  if (!UUID.test(id) || !action) return { error: "error.no_such_invoice" };
+  const { error } = await send(`/invoices/${id}/${action}`);
+  revalidatePath("/", "layout");
+  return { error };
+}
+
+export async function sendReminder(_: FormState, form: FormData): Promise<FormState> {
+  const id = String(form.get("id"));
+  if (!UUID.test(id)) return { error: "error.no_such_invoice" };
+  const result = await send(`/invoices/${id}/send`, {}, 20_000);
+  revalidatePath("/", "layout");
+  return result.error !== undefined ? { error: result.error } : tellOutcome(result.response);
 }
