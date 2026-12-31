@@ -24,11 +24,22 @@ export default async function DashboardPage() {
       </div>
       <Card>
         <Inbox aria-hidden className="mx-auto size-16 text-primary" strokeWidth={1.25} />
-        <h2 className="text-center text-lg font-bold">{t("dashboard.empty.title")}</h2>
-        <p className="text-center text-muted-foreground">{t("dashboard.empty.body")}</p>
-        <Link href="/onboarding/im" className={buttonVariants()}>
-          {t("dashboard.empty.fix")}
-        </Link>
+        {seller.leads_received > 0 ? (
+          <>
+            <h2 className="text-center text-lg font-bold">
+              {t("dashboard.received.title").replace("{count}", String(seller.leads_received))}
+            </h2>
+            <p className="text-center text-muted-foreground">{t("dashboard.received.body")}</p>
+          </>
+        ) : (
+          <>
+            <h2 className="text-center text-lg font-bold">{t("dashboard.empty.title")}</h2>
+            <p className="text-center text-muted-foreground">{t("dashboard.empty.body")}</p>
+            <Link href="/onboarding/im" className={buttonVariants()}>
+              {t("dashboard.empty.fix")}
+            </Link>
+          </>
+        )}
       </Card>
       <HelpLink />
       <form action={logout}>

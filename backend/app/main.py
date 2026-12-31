@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import re
 from collections.abc import AsyncIterator, Awaitable
 from contextlib import asynccontextmanager
 
@@ -12,10 +13,25 @@ from sqlalchemy import text
 
 from app.config import get_settings
 from app.db import make_engine, make_sessionmaker
-from app.routes import auth, seller
+from app.routes import auth, seller, webhooks
 
 log = logging.getLogger("uvicorn.error")
 CHECK_TIMEOUT_SECONDS = 2
+
+
+class HideWebhookSecret(logging.Filter):
+    """The address IndiaMART posts to contains the seller's secret; keep it out of the log."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        if isinstance(record.args, tuple):
+            record.args = tuple(
+                re.sub(r"(/webhooks/indiamart/)[^/?\s]+", r"\1***", a) if isinstance(a, str) else a
+                for a in record.args
+            )
+        return True
+
+
+logging.getLogger("uvicorn.access").addFilter(HideWebhookSecret())
 
 
 @asynccontextmanager
@@ -32,6 +48,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 app = FastAPI(title="LeadLocker API", lifespan=lifespan)
 app.include_router(auth.router)
 app.include_router(seller.router)
+app.include_router(webhooks.router)
 
 
 @app.exception_handler(RequestValidationError)

@@ -1,10 +1,20 @@
 import uuid
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Annotated
+from typing import Annotated, Any
 
-from sqlalchemy import DateTime, ForeignKey, Index, Numeric, Text, UniqueConstraint, func, text
-from sqlalchemy.dialects.postgresql import ARRAY
+from sqlalchemy import (
+    BigInteger,
+    DateTime,
+    ForeignKey,
+    Index,
+    Numeric,
+    Text,
+    UniqueConstraint,
+    func,
+    text,
+)
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db import Base
@@ -152,3 +162,39 @@ class UsageMonthly(Base):
     kind: Mapped[Str] = mapped_column(primary_key=True)  # whatsapp | voice | llm
     units: Mapped[Decimal] = mapped_column(Numeric(14, 2), server_default="0")
     cost_rupees: Mapped[Decimal] = mapped_column(Numeric(12, 4), server_default="0")
+
+
+class WebhookInbox(Base):
+    """Incoming leads exactly as received, saved before anything else can fail."""
+
+    __tablename__ = "webhook_inbox"
+    __table_args__ = (
+        Index("ix_webhook_inbox_seller", "seller_id", "received_at"),
+        Index(
+            "ix_webhook_inbox_waiting", "received_at", postgresql_where=text("processed_at IS NULL")
+        ),
+    )
+
+    id: Mapped[Id]
+    seller_id: Mapped[SellerId]
+    raw: Mapped[Str]
+    received_at: Mapped[CreatedAt]
+    processed_at: Mapped[Time | None]
+    error: Mapped[Str | None]
+
+
+class Event(Base):
+    """Audit trail. Never put names, phone numbers, emails or message text in the payload."""
+
+    __tablename__ = "events"
+    __table_args__ = (
+        Index("ix_events_seller_created", "seller_id", "created_at"),
+        Index("ix_events_lead", "lead_id"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    seller_id: Mapped[uuid.UUID | None]
+    lead_id: Mapped[uuid.UUID | None]
+    type: Mapped[Str]
+    payload: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default="{}")
+    created_at: Mapped[CreatedAt]

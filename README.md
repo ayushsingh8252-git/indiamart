@@ -2,7 +2,7 @@
 
 Helps IndiaMART sellers reply to every lead and chase every quote and payment on WhatsApp.
 
-**Status: Phase 1.** Sellers can sign up, log in and go through setup. Leads are not received yet.
+**Status: Phase 2.** Sellers can sign up, go through setup and receive IndiaMART leads. Nothing is sent to buyers yet.
 
 ## Run it
 
@@ -29,6 +29,17 @@ Never use `log` on a server: anyone who can read the log could log in as a selle
 
 Changing `POSTGRES_PASSWORD` after the first start does not change the password of the existing database.
 Keep a safe copy of `FERNET_KEY`: without it, saved WhatsApp tokens cannot be read.
+
+## Send yourself a test lead
+
+Sign up, copy the address from the "Connect IndiaMART" step, then:
+
+```sh
+curl -X POST "PASTE_THE_ADDRESS" -H "content-type: application/json" -d '{"CODE":200,"STATUS":"SUCCESS","RESPONSE":{"UNIQUE_QUERY_ID":"test-1","QUERY_TYPE":"W","SENDER_NAME":"Test Buyer","SENDER_MOBILE":"+91-9999999999","SENDER_CITY":"Surat","QUERY_PRODUCT_NAME":"Caustic Soda","QUERY_MESSAGE":"Need 500 kg"}}'
+```
+
+In PowerShell, use Git Bash for this command. The same `UNIQUE_QUERY_ID` is only stored once.
+The real IndiaMART needs a public `https://` address, so it cannot reach your computer.
 
 ## Containers
 

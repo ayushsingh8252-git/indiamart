@@ -109,3 +109,8 @@ export async function saveCatalogue(_: FormState, form: FormData) {
     min_order_value: minimum || null,
   });
 }
+
+export async function isIndiamartConnected(): Promise<boolean> {
+  const response = await api("/onboarding/im/status");
+  return response.ok && (await response.json()).connected;
+}

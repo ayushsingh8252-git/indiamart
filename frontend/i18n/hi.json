@@ -117,5 +117,12 @@
   "state.Tripura": "त्रिपुरा",
   "state.Uttar Pradesh": "उत्तर प्रदेश",
   "state.Uttarakhand": "उत्तराखंड",
-  "state.West Bengal": "पश्चिम बंगाल"
+  "state.West Bengal": "पश्चिम बंगाल",
+  "connection.test": "कनेक्शन जांचें",
+  "connection.checking": "जांच हो रही है…",
+  "connection.waiting": "अब IndiaMART के Push API पेज से एक टेस्ट लीड भेजें। हम एक मिनट तक जांचेंगे।",
+  "connection.ok": "जुड़ गया। IndiaMART से लीड LeadLocker पर आ रही हैं।",
+  "connection.failed": "अभी तक कुछ नहीं आया। देखें कि पूरा पता पेस्ट किया है और OTP डाला है, फिर दोबारा जांचें।",
+  "dashboard.received.title": "मिली हुई लीड: {count}",
+  "dashboard.received.body": "IndiaMART जुड़ा हुआ है। आपकी लीड की सूची जल्द आ रही है।"
 }

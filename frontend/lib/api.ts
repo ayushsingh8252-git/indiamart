@@ -19,6 +19,7 @@ export type Seller = {
   delivery_states: string[];
   min_order_value: number | null;
   indiamart_url: string;
+  leads_received: number;
 };
 
 /** Calls the API as the current seller. Throws only if the API cannot be reached. */

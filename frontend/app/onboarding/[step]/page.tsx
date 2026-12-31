@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 
 import { nextStep, saveCatalogue, saveWhatsApp } from "@/app/actions";
 import { ActionForm } from "@/components/action-form";
+import { ConnectionTest } from "@/components/connection-test";
 import { CopyField } from "@/components/copy-field";
 import { HelpLink } from "@/components/help-link";
 import { Card, Page } from "@/components/page";
@@ -24,6 +25,7 @@ async function StepForm({ step, seller }: { step: Step; seller: Seller }) {
           <li>{t("onboarding.im.step3")}</li>
           <li>{t("onboarding.im.step4")}</li>
         </ol>
+        <ConnectionTest />
         <ActionForm action={nextStep} submit="onboarding.im.submit">
           <input type="hidden" name="step" value="im" />
         </ActionForm>

@@ -44,7 +44,8 @@ def database():
 async def client():
     async with app.router.lifespan_context(app):
         async with app.state.sessionmaker() as db:
-            await db.execute(text("TRUNCATE sellers CASCADE"))
+            await db.execute(text("DELETE FROM sellers"))  # other tables cascade
+            await db.execute(text("DELETE FROM events"))
             await db.commit()
         await app.state.redis.flushdb()
         transport = httpx.ASGITransport(app=app)

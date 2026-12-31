@@ -117,5 +117,12 @@
   "state.Tripura": "Tripura",
   "state.Uttar Pradesh": "Uttar Pradesh",
   "state.Uttarakhand": "Uttarakhand",
-  "state.West Bengal": "West Bengal"
+  "state.West Bengal": "West Bengal",
+  "connection.test": "Test connection",
+  "connection.checking": "Checking…",
+  "connection.waiting": "Send a test lead from the Push API page in IndiaMART now. We check for one minute.",
+  "connection.ok": "Connected. IndiaMART is sending leads to LeadLocker.",
+  "connection.failed": "Nothing has arrived yet. Check that you pasted the full address and entered the OTP, then test again.",
+  "dashboard.received.title": "Leads received: {count}",
+  "dashboard.received.body": "IndiaMART is connected. Your lead list is coming soon."
 }

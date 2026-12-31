@@ -30,6 +30,18 @@ Where the spec was unclear, outdated or in conflict, this is what we do instead.
 | 9 | When to call | 4 hours after the first follow-up with no reply. The spec gives three timings; Section 1 wins |
 | 12 | Landing page | "17 of 40" is shown as an example. "Works with" is plain text, with no logos until permission is given |
 
+## Phase 2
+
+- **Order of work:** save the raw payload, answer, then let the worker create the lead. If the queue is down, a check every minute finds saved leads that were not processed.
+- **What IndiaMART gets back:** 200 for anything saved, even if unreadable. 503 if saving failed, so it sends the lead again. 404 for an address that belongs to no seller.
+- **Raw payloads** are deleted 30 days after processing. Unprocessed ones are kept.
+- **Repeated leads** are ignored and not logged as events.
+- **"Test connection"** turns green for anything IndiaMART sends in the last 60 seconds, including tests and repeats. The spec says "a lead", but a repeat proves the connection too.
+- **Events** hold no buyer details at all, not even hashed ones.
+- **The seller's secret address** is hidden in the API log, and database errors are logged without values.
+- **"No leads" email to sellers:** built, daily at 09:00 IST. It repeats each day until leads return or a week has passed. It needs an email provider.
+- **"No leads at all" email to the owner** (spec Section 2): moved to Phase 12 with the admin dashboard.
+
 ## Phase 1
 
 - **Tables:** the spec's first four (sellers, leads, messages, followups), plus `seller_settings`, `auth_tokens` and `usage_monthly`. `leads.automation_paused` is included now, not in Phase 2, to avoid a second migration.
@@ -38,7 +50,6 @@ Where the spec was unclear, outdated or in conflict, this is what we do instead.
 - **Login links** work once, for 15 minutes, and need a tap on a button. Email scanners open links automatically and would otherwise use them up.
 - **Limits:** 10 login tries and 3 login links per email every 15 minutes.
 - **Delivery states:** choosing none means all of India.
-- **Test connection button:** arrives in Phase 2 with the lead receiver.
 - **WhatsApp step:** only saves the number. Connecting to Meta is Phase 3.
 - **Owner name:** in the data model but not in the spec's sign-up form, so nothing collects it yet. Voice calls (Phase 9) need it.
 
