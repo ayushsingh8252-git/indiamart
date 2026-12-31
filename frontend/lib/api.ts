@@ -4,7 +4,7 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { cache } from "react";
 
-import type { Category, InvoiceFilter, QuoteFilter, Step } from "@/lib/options";
+import type { CallFilter, Category, InvoiceFilter, QuoteFilter, Step } from "@/lib/options";
 
 const BASE = process.env.API_INTERNAL_URL ?? "http://localhost:8000";
 const SESSION = "session";
@@ -83,6 +83,7 @@ export type Numbers = {
   touched_quickly: number;
   replies: number;
   untouched: number;
+  calls: { placed: number; qualified: number };
   quotes: { sent: number; chased: number; replied: number; won: number };
   money: {
     invoices: number;
@@ -130,7 +131,7 @@ export type LeadDetail = Lead & {
     has_pdf: boolean;
     sent_at: string;
   }[];
-  calls: Call[];
+  call: Call | null;
   followups: {
     kind: "first_reply" | "chase_d1" | "chase_d3" | "chase_d7"
       | "quote_d2" | "quote_d4" | "quote_d7" | "quote_d14"
@@ -163,12 +164,16 @@ export type InvoiceRow = Invoice & { lead: Buyer; days_late: number; next_remind
 
 export type Call = {
   id: string;
-  call_outcome: "answered" | "no_answer" | "busy" | "failed";
-  call_duration_seconds: number | null;
-  call_transcript: string | null;
-  sent_at: string;
+  status: "dialing" | "completed" | "capped" | "no_answer" | "busy" | "failed";
+  outcome: "qualified" | "unclear" | "not_interested" | "no_calls" | null;
+  started_at: string;
+  seconds: number;
+  /** Nobody was phoned. */
+  simulated: boolean;
   answers: Partial<Record<"quantity" | "city" | "needed_by" | "budget" | "order_type", string>>;
 };
+
+export type CallRow = Call & { lead: Buyer };
 
 export type Invoice = {
   id: string;
@@ -207,6 +212,7 @@ export type Task = {
   invoice: Pick<Invoice, "id" | "invoice_number" | "amount" | "due_date"> | null;
   said: string | null;
   answers: Call["answers"];
+  simulated: boolean;
 };
 
 export type Problem =
@@ -227,12 +233,24 @@ export const getInvoices = (show: InvoiceFilter, page: number) =>
     `/invoices?show=${show}&page=${page}`,
   );
 
+export const getCalls = (show: CallFilter, page: number) =>
+  get<{
+    calls: CallRow[];
+    total: number;
+    pages: number;
+    planned: number;
+    next_call: string | null;
+    on: boolean;
+    available: boolean;
+    simulated: boolean;
+  }>(`/calls?show=${show}&page=${page}`);
+
 /** Won quotes without an invoice. */
 export const getSuggested = () =>
   get<{ quote_id: string; lead: Buyer; invoice: SuggestedInvoice }[]>("/invoices/suggested");
 
 /** Null if there is no such thing, or it belongs to someone else. */
-async function getOne<T>(kind: "leads" | "quotes" | "invoices", id: string): Promise<T | null> {
+async function getOne<T>(kind: "leads" | "quotes" | "invoices" | "calls", id: string): Promise<T | null> {
   if (!UUID.test(id)) return null;
   const response = await api(`/${kind}/${id}`);
   if (response.status === 401) redirect("/login");
@@ -242,6 +260,9 @@ async function getOne<T>(kind: "leads" | "quotes" | "invoices", id: string): Pro
 }
 
 export const getLead = (id: string) => getOne<LeadDetail>("leads", id);
+
+export const getCall = (id: string) =>
+  getOne<CallRow & { turns: ["ai" | "buyer", string][] }>("calls", id);
 
 type Story = { lead: Buyer; followups: LeadDetail["followups"]; messages: LeadDetail["messages"] };
 

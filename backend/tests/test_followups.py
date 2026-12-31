@@ -292,7 +292,8 @@ def test_values_are_filled_in_once():
 
 
 def test_own_number_is_only_used_when_complete():
-    meta = {"whatsapp_backend": "meta", "platform_wa_phone_id": "1", "platform_wa_waba_id": "2"}
+    meta = {"whatsapp_backend": "meta", "voice_backend": "disabled"}
+    meta |= {"platform_wa_phone_id": "1", "platform_wa_waba_id": "2"}
     assert platform_account(Settings(**meta)) is None
     assert platform_account(Settings(**meta, platform_wa_token="t")) == ("1", "2", "t")
     assert platform_account(Settings(whatsapp_backend="disabled")) is None

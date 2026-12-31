@@ -10,7 +10,7 @@ from typing import Any
 
 from app.services.places import places_in
 from app.services.scoring import find_quantity, number_words_in, numbers_in, redact, western_digits
-from app.services.voice import OPENING, QUESTIONS, Turn
+from app.services.voice import CLOSING, OPENING, QUESTIONS, Turn
 
 PROMPT = (Path(__file__).parent.parent / "prompts" / "call_answers.txt").read_text("utf-8")
 NEEDED_BY = {"this_week": "this week", "this_month": "this month", "later": "later"}
@@ -40,6 +40,7 @@ _ASKED = {
     name: _norm(re.split(r"\{\w+\}", line)[-1]).split(". ")[-1]
     for name, line in {"opening": OPENING, **QUESTIONS}.items()
 }
+_CLOSING = _norm(CLOSING)
 _WHEN = {
     "this_week": re.compile(
         r"\bthis week\b|\btoday\b|\btomorrow\b|\burgent(?:ly)?\b|\bimmediate(?:ly)?\b|"
@@ -65,6 +66,17 @@ _STOP = re.compile(
 )
 
 
+_NOT_INTERESTED = re.compile(
+    r"\bnot interested\b|\bno (?:need|requirement)\b|\b(?:do not|don'?t) (?:need|want)\b|"
+    r"\balready (?:bought|purchased|ordered)\b|\b(?:nahi|nahin) chahiye\b|नहीं चाहिए|ज़?रूरत नहीं"
+)
+_VOICEMAIL = re.compile(
+    r"\bvoice ?mail\b|\bleave (?:a|your) message\b|\bafter the (?:tone|beep)\b|"
+    r"\b(?:switched off|not reachable)\b"
+)
+FACTS = ("quantity", "city", "needed_by")
+
+
 def buyer_text(turns: list[Turn]) -> str:
     return "\n".join(text for who, text in turns if who == "buyer")
 
@@ -75,7 +87,8 @@ def by_question(turns: list[Turn]) -> Answers:
     for who, text in turns:
         if who == "ai":
             asked = [name for name, part in _ASKED.items() if part in _norm(text)]
-            current = asked[-1] if asked else None
+            # After a remark, such as "our executive will tell you the price", the question stands
+            current = asked[-1] if asked else None if _CLOSING in _norm(text) else current
         elif current and text.strip():
             found[current] = f"{found.get(current, '')} {text.strip()}".strip()
     return found
@@ -83,6 +96,20 @@ def by_question(turns: list[Turn]) -> Answers:
 
 def wants_no_calls(turns: list[Turn]) -> bool:
     return bool(_STOP.search(_norm(buyer_text(turns)).replace("’", "'")))
+
+
+def outcome_of(turns: list[Turn], answers: Answers) -> str | None:
+    """qualified | unclear | not_interested | no_calls, or None if the buyer said nothing."""
+    text = _norm(buyer_text(turns)).replace("’", "'")
+    if not text or _VOICEMAIL.search(text):
+        return None
+    if wants_no_calls(turns):
+        return "no_calls"
+    if any(name in answers for name in FACTS):
+        return "qualified"
+    if _NOT_INTERESTED.search(text):
+        return "not_interested"
+    return "unclear" if by_question(turns) else None
 
 
 def _one_of(patterns: dict[str, re.Pattern], text: str) -> str | None:

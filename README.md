@@ -2,7 +2,7 @@
 
 Helps IndiaMART sellers reply to every lead and chase every quote and payment on WhatsApp.
 
-**Status: Phase 9, plus the simple experience and the Quotes and Payments pages.** Sellers start on a "Today" page that lists who to call and which payments to check, and says whether everything is working. If a good lead does not answer on WhatsApp, an AI assistant can phone the buyer once and note the quantity, city, date, budget and type of order. Calls are simulated: nobody is phoned, and they are off for every seller until allowed. Sellers add invoices, and LeadLocker reminds the buyer 1 day before the due date, on the day, and 7 and 15 days after. It reads answers such as "paid" or "will pay on Monday", and shows the rupees recovered. Sellers also add the quotes they send, by PDF or by hand, and LeadLocker reminds the buyer on days 2, 4, 7 and 14. Sellers see their numbers and leads on a dashboard, and can act on each lead. Each new lead gets a quality score (hot, warm or cold, with a reason), a first WhatsApp reply, and reminders on days 1, 3 and 7. Any answer from the buyer cancels the reminders and alerts the seller. Locally, WhatsApp is simulated.
+**Status: Phase 9, plus the simple experience and the Quotes, Payments and AI calls pages.** Sellers start on a "Today" page that lists who to call and which payments to check, and says whether everything is working. If a good lead does not answer on WhatsApp within 4 hours, an AI assistant can phone the buyer once and note the quantity, city, date, budget and type of order. Calls are simulated: nobody is phoned. They are off until the seller switches them on. Sellers add invoices, and LeadLocker reminds the buyer 1 day before the due date, on the day, and 7 and 15 days after. It reads answers such as "paid" or "will pay on Monday", and shows the rupees recovered. Sellers also add the quotes they send, by PDF or by hand, and LeadLocker reminds the buyer on days 2, 4, 7 and 14. Sellers see their numbers and leads on a dashboard, and can act on each lead. Each new lead gets a quality score (hot, warm or cold, with a reason), a first WhatsApp reply, and reminders on days 1, 3 and 7. Any answer from the buyer cancels the reminders and alerts the seller. Locally, WhatsApp is simulated.
 
 ## Run it
 
@@ -54,7 +54,7 @@ Under "Payments", a won quote without an invoice needs one tap to start the remi
 
 ## Try an AI call
 
-With `VOICE_BACKEND=mock` (the local default) nobody is phoned. The sample data has one finished call and one planned call. To find the planned one:
+With `VOICE_BACKEND=mock` (the local default) nobody is phoned. The "AI calls" page of the sample account shows finished calls, and the switch. One more call is planned. To find it:
 
 ```sh
 docker compose exec postgres psql -U leadlocker -d leadlocker -c "select l.buyer_name, l.buyer_phone from followups f join leads l on l.id = f.lead_id where f.kind = 'voice_call' and f.status = 'scheduled'"
@@ -66,11 +66,13 @@ Then make that call now, instead of waiting. This works from 10:00 to 19:00 Indi
 docker compose exec api python -m app.dev_call +915550100137
 ```
 
-Calls are off for new sellers. To allow them for one seller:
+Calls are off for new sellers until they turn them on under "AI calls". You can also do it for them:
 
 ```sh
 docker compose exec api python -m app.voice_access seller@example.com on
 ```
+
+What must happen before real buyers can be called is in [docs/dlt_setup.md](docs/dlt_setup.md).
 
 ## Send yourself a test lead
 
@@ -80,7 +82,7 @@ Sign up, copy the address from the "Connect IndiaMART" step, then:
 curl -X POST "PASTE_THE_ADDRESS" -H "content-type: application/json" -d '{"CODE":200,"STATUS":"SUCCESS","RESPONSE":{"UNIQUE_QUERY_ID":"test-1","QUERY_TYPE":"W","SENDER_NAME":"Test Buyer","SENDER_MOBILE":"+91-9999999999","SENDER_CITY":"Surat","QUERY_PRODUCT_NAME":"Caustic Soda","QUERY_MESSAGE":"Need 500 kg"}}'
 ```
 
-In PowerShell, use Git Bash for this command. The same `UNIQUE_QUERY_ID` is only stored once.
+In PowerShell, use Git Bash for this command. The same `UNIQUE_QUERY_ID` is only stored once. An AI call also needs `"QUERY_TIME":"YYYY-MM-DD HH:MM:SS"`, the time of the enquiry.
 The real IndiaMART needs a public `https://` address, so it cannot reach your computer.
 
 ## Try WhatsApp without a Meta account
@@ -160,5 +162,6 @@ On a server, set `BUILD_TARGET=prod` in `.env` to leave out the tests and test t
 - `backend/migrations/`: database changes
 - `frontend/app/`, `frontend/components/`: pages and components
 - `frontend/i18n/`: all user-facing text, English and Hindi. The build fails if Hindi is missing a key
+- `docs/dlt_setup.md`: what to do before AI calls may reach real buyers
 - `DECISIONS.md`: choices made where the spec was unclear, wrong or in conflict
 - `BACKLOG.md`: ideas not being built now

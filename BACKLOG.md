@@ -18,5 +18,4 @@ Not being built now.
 - **Part payments:** an invoice is either paid or not. The buyer's message is passed on to the seller.
 - **Changing an invoice:** today it must be deleted and added again.
 - **AI calls in Hindi and Gujarati:** the script is in English only.
-- **A switch for AI calls:** today only the command `app.voice_access`. Belongs in the admin dashboard (Phase 12).
-- **Consent records for calls:** the DLT rules ask for them. The time of the IndiaMART enquiry is already stored.
+- **National Do Not Disturb register:** calls respect our own list, but the register itself is not loaded. See `docs/dlt_setup.md`.

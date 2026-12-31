@@ -110,14 +110,14 @@ async def schedule_chases(db: AsyncSession, lead: Lead, first_reply: Followup) -
             db.add(Event(**ids, type="followup_scheduled", payload={"kind": kind}))
 
 
-async def schedule_call(db: AsyncSession, lead: Lead, reminder: Followup) -> None:
-    """The first reminder went out. If it stays unanswered, an AI assistant phones once."""
+async def schedule_call(db: AsyncSession, lead: Lead, first_reply: Followup) -> None:
+    """If the first message stays unanswered, an AI assistant phones once."""
     if get_settings().voice_backend == "disabled" or lead.tier not in ("hot", "warm"):
         return
     settings = await db.get(SellerSettings, lead.seller_id)
     if not (settings and settings.voice_enabled) or lead.status != "first_sent":
         return
-    if lead.first_reply_at or await wrote_since(db, lead, reminder):
+    if lead.first_reply_at or await wrote_since(db, lead, first_reply):
         return
     planned = select(Followup.id).where(
         Followup.lead_id == lead.id, Followup.kind == guards.VOICE_CALL
@@ -125,7 +125,7 @@ async def schedule_call(db: AsyncSession, lead: Lead, reminder: Followup) -> Non
     if await db.scalar(select(planned.exists())):
         return
     ids = {"seller_id": lead.seller_id, "lead_id": lead.id}
-    db.add(Followup(**ids, kind=guards.VOICE_CALL, due_at=func.now() + guards.CALL_AFTER))
+    db.add(Followup(**ids, kind=guards.VOICE_CALL, due_at=func.now() + guards.first_call_in()))
     db.add(Event(**ids, type="followup_scheduled", payload={"kind": guards.VOICE_CALL}))
 
 
@@ -306,7 +306,6 @@ async def deliver(
                 db.add(Event(**ids, type="attachment_missing", payload=payload))
             if followup.kind == "first_reply":
                 await schedule_chases(db, lead, followup)
-            if followup.kind == "chase_d1":
                 await schedule_call(db, lead, followup)
         await db.commit()
         outcome = {"scheduled": "waiting"}.get(followup.status, followup.status)

@@ -76,6 +76,7 @@ async def test_numbers(seller):
         "touched_quickly": 1,
         "replies": 1,
         "untouched": 2,
+        "calls": {"placed": 0, "qualified": 0},
         "quotes": {"sent": 0, "chased": 0, "replied": 0, "won": 0},
         "money": {
             "invoices": 0,
@@ -91,7 +92,7 @@ async def test_numbers(seller):
 
 async def test_new_account_has_only_zeros(seller):
     numbers = (await seller.get("/dashboard")).json()
-    parts = [numbers.pop("quotes"), numbers.pop("money"), numbers]
+    parts = [*(numbers.pop(name) for name in ("quotes", "money", "calls")), numbers]
     assert {n for part in parts for n in part.values()} == {0}
     assert (await seller.get("/leads")).json() == {"leads": [], "total": 0, "pages": 1}
 

@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { changeInvoice, updateLead } from "@/app/actions";
 import { ActionForm } from "@/components/action-form";
 import { CallLink } from "@/components/contact-links";
+import { TestCall } from "@/components/calls";
 import { ScoreBadge } from "@/components/lead-badges";
 import { buttonVariants } from "@/components/ui/button";
 import type { Task } from "@/lib/api";
@@ -53,7 +54,7 @@ async function Buttons({ task }: { task: Task }) {
 
 async function About({ task }: { task: Task }) {
   const [t, lang] = await Promise.all([getTranslator(), getLang()]);
-  const { kind, lead, invoice, said, answers } = task;
+  const { kind, lead, invoice, said, answers, simulated } = task;
   const lines: ReactNode[] = [];
   if (invoice) {
     lines.push(
@@ -66,6 +67,7 @@ async function About({ task }: { task: Task }) {
   }
   if (kind === "check_payment") lines.push(t("task.check_bank"));
   if (kind === "call_back") {
+    if (simulated) lines.push(<TestCall key="test" />);
     const known = (["quantity", "city", "needed_by"] as const).flatMap((name) => {
       const value = answers[name];
       return value ? [answerText(t, name, value)] : [];

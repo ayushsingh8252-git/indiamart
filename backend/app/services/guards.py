@@ -11,6 +11,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import (
+    CallConsent,
     DndSuppression,
     Followup,
     Invoice,
@@ -48,8 +49,9 @@ QUOTE_CHASES = {
 # Days counted from the date the invoice is due
 PAY_STEPS = {"pay_before_due": -1, "pay_on_due": 0, "pay_7d": 7, "pay_15d": 15}
 VOICE_CALL = "voice_call"
-CALL_AFTER = timedelta(hours=4)  # counted from the first reminder, if it stays unanswered
+CALL_AFTER = timedelta(hours=4)  # counted from the first message, if it stays unanswered
 CALL_GIVE_UP = timedelta(days=3)
+ENQUIRY_LASTS = timedelta(days=7)  # TRAI: an enquiry allows calls for seven days
 CALL_HOURS = range(10, 19)  # Section 1. A call must also be over by then
 CALL_LENGTH = timedelta(seconds=165)  # ringing plus the two-minute cap
 CALLS_PER_DAY = 50
@@ -103,15 +105,20 @@ def until_reminder_hours() -> timedelta | None:
     return (opening if now < opening else opening + timedelta(days=1)) - now
 
 
-def until_call_hours() -> timedelta | None:
+def until_call_hours(now: datetime | None = None) -> timedelta | None:
     """How long until a buyer may be phoned, or None if now is fine."""
-    now = now_in_india()
+    now = now or now_in_india()
     opening = now.replace(hour=CALL_HOURS.start, minute=0, second=0, microsecond=0)
     if now < opening:
         return opening - now
     if now + CALL_LENGTH <= opening.replace(hour=CALL_HOURS.stop):
         return None
     return opening + timedelta(days=1) - now
+
+
+def first_call_in() -> timedelta:
+    """From the first message to the call, moved into calling hours."""
+    return CALL_AFTER + (until_call_hours(now_in_india() + CALL_AFTER) or timedelta())
 
 
 async def check_call(
@@ -142,6 +149,13 @@ async def check_call(
         return Block("voice_off")
     if not re.fullmatch(r"\+91([6-9]\d{9}|55501\d{5})", lead.buyer_phone or ""):
         return Block("not_an_indian_mobile")
+    enquired_at = await db.scalar(
+        select(CallConsent.enquired_at).where(CallConsent.lead_id == lead.id)
+    )
+    if enquired_at is None:
+        return Block("no_written_enquiry")
+    if datetime.now(UTC) - enquired_at > ENQUIRY_LASTS:
+        return Block("call_too_late")
     listed = select(DndSuppression.id).where(  # any reason blocks calls
         DndSuppression.phone == lead.buyer_phone,
         or_(DndSuppression.seller_id == seller.id, DndSuppression.seller_id.is_(None)),

@@ -6,7 +6,6 @@ Creates demo@example.com with the password "demo-leadlocker". Running it again s
 """
 
 import asyncio
-import json
 import random
 import secrets
 import shutil
@@ -18,6 +17,8 @@ from sqlalchemy import delete, func, select, update
 from app.config import get_settings
 from app.db import make_engine, make_sessionmaker
 from app.models import (
+    Call,
+    CallConsent,
     Event,
     Followup,
     Invoice,
@@ -32,8 +33,10 @@ from app.models import (
 from app.sample_pdf import make_pdf
 from app.security import encrypt, hash_password
 from app.services.call_answers import by_rules as read_answers
-from app.services.calls import SPEAKERS, put_on_lead
+from app.services.call_answers import outcome_of
+from app.services.calls import CALL_BACK, cost_of, put_on_lead
 from app.services.guards import (
+    CALL_AFTER,
     CALL_HOURS,
     CHASES,
     IST,
@@ -47,7 +50,7 @@ from app.services.invoices import SEND_AT
 from app.services.outbound import cancel_followups
 from app.services.scoring import Enquiry, by_rules, finish
 from app.services.templates import TEMPLATES, invoice_values, render, template_values
-from app.services.voice import SCRIPT, MockVoice
+from app.services.voice import SCRIPT, MockVoice, script_lines
 
 EMAIL, PASSWORD = "demo@example.com", "demo-leadlocker"
 LEADS, UNTOUCHED, REPLIED = 40, 17, 9
@@ -219,43 +222,62 @@ async def add_demo_invoices(db, seller: Seller, leads: list[Lead], now, month) -
             db.add(Event(**ids, type="payment_reply", payload=payload, created_at=paid_at))
 
 
+# What each buyer says, in the order of the questions. None: they did not pick up
+DEMO_CALLS = [
+    None,
+    ("Yes", "No, not interested, we already bought it"),
+    MockVoice.ANSWERS,
+]
+
+
 async def add_demo_calls(db, seller: Seller, leads: list[Lead], now) -> None:
-    """One call that was answered, and one that is planned (see app/dev_call.py)."""
-    called, planned = leads
-    voice, name = MockVoice(), {"seller": seller.company_name, "product": called.product_asked}
-    turns = (await voice.place_call(called.buyer_phone, SCRIPT, name)).transcript
-    answers, at = read_answers(list(turns)), in_call_hours(called.created_at + timedelta(hours=28))
-    at = min(at, now)
-    ids = {"lead_id": called.id, "seller_id": seller.id}
-    db.add(Followup(**ids, kind=VOICE_CALL, due_at=at, sent_at=at, status="sent"))
-    db.add(
-        Message(
-            **ids,
-            direction="out",
-            channel="voice",
-            body=json.dumps(answers),
-            call_duration_seconds=74,
-            call_outcome="answered",
-            call_transcript="\n".join(f"{SPEAKERS[who]}: {text}" for who, text in turns),
-            sent_at=at,
+    """Three simulated calls, and one that is planned (see app/dev_call.py)."""
+    *called, planned = leads
+    voice = MockVoice()
+    for lead, said in zip(called, DEMO_CALLS[-len(called) :], strict=True):
+        ids = {"lead_id": lead.id, "seller_id": seller.id}
+        *asked, closing = script_lines(
+            SCRIPT, {"seller": seller.company_name, "product": lead.product_asked}
         )
-    )
-    payload = {"outcome": "answered", "seconds": 74, "stop": False, "tell": True}
-    db.add(Event(**ids, type="call_ended", payload=payload, created_at=at))
-    put_on_lead(called, answers)
-    called.status = "qualified"
-    await db.flush()
-    await cancel_followups(db, [called.id], "buyer_answered_call")
-    # Reminders that would have come after the call
-    await db.execute(
-        update(Followup)
-        .where(Followup.lead_id == called.id, Followup.sent_at > at)
-        .values(status="cancelled", sent_at=None, cancelled_reason="buyer_answered_call")
-    )
-    await db.execute(delete(Message).where(Message.lead_id == called.id, Message.sent_at > at))
+        turns = [t for pair in zip(asked, said or (), strict=False) for t in pair]
+        turns = [("buyer" if i % 2 else "ai", text) for i, text in enumerate(turns)]
+        turns += [("ai", closing)] if said else []
+        answers, seconds = read_answers(turns), 12 * len(said or ())
+        outcome = outcome_of(turns, answers)
+        at = min(in_call_hours(lead.created_at + CALL_AFTER), now)
+        db.add(Followup(**ids, kind=VOICE_CALL, due_at=at, sent_at=at, status="sent"))
+        call = Call(
+            **ids,
+            provider=voice.name,
+            status="completed" if said else "no_answer",
+            outcome=outcome,
+            started_at=at,
+            seconds=seconds,
+            cost_rupees=cost_of(voice, seconds),
+            answers=answers,
+            turns=[list(turn) for turn in turns],
+        )
+        db.add(call)
+        await db.flush()
+        payload = {"call_id": str(call.id), "status": call.status, "outcome": outcome}
+        payload |= {"seconds": seconds, "tell": outcome in CALL_BACK}
+        db.add(Event(**ids, type="call_ended", payload=payload, created_at=at))
+        if not outcome:
+            continue
+        if outcome == "qualified":
+            put_on_lead(lead, answers, simulated=True)
+            lead.status = "qualified"
+        await cancel_followups(db, [lead.id], "buyer_answered_call")
+        # Reminders that would have come after the call
+        await db.execute(
+            update(Followup)
+            .where(Followup.lead_id == lead.id, Followup.sent_at > at)
+            .values(status="cancelled", sent_at=None, cancelled_reason="buyer_answered_call")
+        )
+        await db.execute(delete(Message).where(Message.lead_id == lead.id, Message.sent_at > at))
     ids = {"lead_id": planned.id, "seller_id": seller.id}
-    due = in_call_hours(now + timedelta(hours=4))
-    db.add(Followup(**ids, kind=VOICE_CALL, due_at=due))
+    due = max(planned.created_at + CALL_AFTER, now + timedelta(hours=1))
+    db.add(Followup(**ids, kind=VOICE_CALL, due_at=in_call_hours(due)))
 
 
 async def main() -> None:
@@ -339,6 +361,16 @@ async def main() -> None:
             )
             db.add(lead)
             await db.flush()
+            db.add(
+                CallConsent(
+                    lead_id=lead.id,
+                    seller_id=seller.id,
+                    source="indiamart",
+                    enquiry_id=lead.im_lead_id,
+                    query_type="W",
+                    enquired_at=created,
+                )
+            )
             if kind == "untouched":
                 continue
             ids = {"lead_id": lead.id, "seller_id": seller.id}
@@ -375,10 +407,9 @@ async def main() -> None:
                         sent_at=at,
                     )
                 )
-            # Old enough for the first reminder; numbers ending in 8 and 9 do not answer the demo
+            # Numbers ending in 8 and 9 do not answer the demo
             if (
                 kind == "waiting"
-                and any(step == "chase_d1" for step, _ in history)
                 and lead.buyer_phone[-1] not in "89"
                 and lead.tier in ("hot", "warm")
             ):
@@ -399,8 +430,8 @@ async def main() -> None:
                 )
         await add_demo_quotes(db, seller, [*answered[:5], answered[7]], settings.uploads_dir, now)
         await add_demo_invoices(db, seller, [answered[0], *answered[5:7]], now, month)
-        if len(silent) > 1:  # not on the first two days of a month
-            await add_demo_calls(db, seller, silent[-2:], now)
+        if len(silent) > 1:
+            await add_demo_calls(db, seller, silent[-4:], now)
         await db.commit()
         count = await db.scalar(
             select(func.count()).select_from(Lead).where(Lead.seller_id == seller.id)

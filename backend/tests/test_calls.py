@@ -8,12 +8,14 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
 import pytest
-from sqlalchemy import func, select, update
+from sqlalchemy import delete, func, select, update
 
 from app import dev_call, seed, voice_access
-from app.config import Settings
+from app.config import Settings, get_settings
 from app.main import app
 from app.models import (
+    Call,
+    CallConsent,
     DndSuppression,
     Event,
     Followup,
@@ -45,8 +47,10 @@ from app.worker import (
     call_lead,
     queue_due_followups,
     queue_missed_alerts,
+    read_call,
 )
 from tests import test_whatsapp
+from tests.conftest import SIGNUP
 from tests.test_dashboard import act, only_lead
 from tests.test_followups import names
 from tests.test_intake import change, rows
@@ -288,6 +292,8 @@ def test_the_assistants_own_words_are_not_the_buyers():
 
 
 class FakeVoice(MockVoice):
+    name = "fake"
+
     def __init__(self):
         self.result, self.calls, self.during = CallResult("answered", 74, talk(*GOOD)), [], None
 
@@ -301,7 +307,8 @@ class FakeVoice(MockVoice):
 
 
 async def run_jobs(ctx):
-    extra = {"call_lead": call_lead, "alert_seller_of_call": alert_seller_of_call}
+    extra = {"call_lead": call_lead, "read_call": read_call}
+    extra["alert_seller_of_call"] = alert_seller_of_call
     for job in await app.state.redis.queued_jobs():
         run = extra.get(job.function) or getattr(test_whatsapp, job.function)
         await run(ctx, *job.args)
@@ -323,12 +330,10 @@ async def due_now(ctx, *kinds):
 
 @pytest.fixture
 async def silent(connected, ctx):
-    """A hot lead that did not react to the first message or the reminder."""
+    """A good lead that has not reacted to the first message."""
     ctx["voice"] = FakeVoice()
     await change(SellerSettings, voice_enabled=True)
     await receive_lead(connected, ctx)
-    await change(Lead, tier="hot")
-    await due_now(ctx, "chase_d1")
     return connected
 
 
@@ -358,12 +363,13 @@ async def test_silent_hot_lead_is_called(silent, wa, ctx):
     assert (phone, script, about["seller"]) == (BUYER, SCRIPT, "Asha Chemicals")
 
     page = (await silent.get(f"/leads/{lead.id}")).json()
-    [made] = page["calls"]
-    assert (made["call_outcome"], made["call_duration_seconds"]) == ("answered", 74)
-    assert "AI: Hello. This call is handled by an AI" in made["call_transcript"]
-    assert "Buyer: We need 500 kg" in made["call_transcript"]
-    assert made["answers"]["city"] == "Surat" and "body" not in made
+    made = page["call"]
+    assert (made["status"], made["outcome"], made["seconds"]) == ("completed", "qualified", 74)
+    assert made["answers"]["city"] == "Surat" and "turns" not in made
     assert all(m["channel"] == "whatsapp" for m in page["messages"])
+    [call] = await rows(Call)
+    assert call.turns[0][1].startswith("Hello. This call is handled by an AI")
+    assert ["buyer", "We need 500 kg"] in call.turns
     assert lead.score_reason.startswith("On the call: 500 kg, Surat, needed this week")
     assert lead.quantity_text and lead.status == "qualified"
 
@@ -377,7 +383,7 @@ async def test_silent_hot_lead_is_called(silent, wa, ctx):
     trail = json.dumps([e.payload for e in await rows(Event)])
     assert "Surat" not in trail and BUYER[3:] not in trail
     states = {f.kind: f.cancelled_reason for f in await rows(Followup)}
-    assert states["chase_d3"] == states["chase_d7"] == "buyer_answered_call"
+    assert states["chase_d1"] == states["chase_d3"] == states["chase_d7"] == "buyer_answered_call"
 
 
 async def test_only_one_attempt(silent, ctx):
@@ -420,7 +426,7 @@ async def test_reply_during_the_call(silent, ctx):
     await due_now(ctx, "voice_call")
     lead = await only_lead()
     assert lead.status == "replied" and lead.first_reply_at
-    assert (await silent.get(f"/leads/{lead.id}")).json()["calls"]
+    assert (await silent.get(f"/leads/{lead.id}")).json()["call"]
 
 
 async def test_a_reply_after_the_call_is_still_reported(silent, wa, ctx):
@@ -444,6 +450,12 @@ async def test_closing_the_lead_cancels_the_call(silent, ctx, action, body):
     assert await outcome() == ("cancelled", "lead_closed")
 
 
+async def no_consent():
+    async with app.state.sessionmaker() as db:
+        await db.execute(delete(CallConsent))
+        await db.commit()
+
+
 @pytest.mark.parametrize(
     ("setup", "reason"),
     [
@@ -458,6 +470,8 @@ async def test_closing_the_lead_cancels_the_call(silent, ctx, action, body):
         (lambda: change(SellerSettings, voice_enabled=False), "voice_off"),
         (lambda: change(Seller, voice_budget_rupees=6), "voice_budget_hit"),
         (lambda: change(Followup, created_at=func.now() - timedelta(days=4)), "call_too_late"),
+        (lambda: change(CallConsent, enquired_at=func.now() - timedelta(days=8)), "call_too_late"),
+        (no_consent, "no_written_enquiry"),
     ],
 )
 async def test_who_is_not_called(silent, ctx, setup, reason):
@@ -601,37 +615,52 @@ async def test_calls_do_not_block_the_other_work(silent, ctx):
 # --- When no call is planned
 
 
+async def test_no_call_while_switched_off(connected, ctx):
+    await receive_lead(connected, ctx)
+    assert "first_reply" in {f.kind for f in await rows(Followup) if f.status == "sent"}
+    assert await the_call() is None
+
+
+async def test_no_call_for_a_poor_lead(connected, ctx):
+    await change(SellerSettings, voice_enabled=True)
+    await change(Seller, delivery_states=["Kerala"])
+    await receive_lead(connected, ctx, QUERY_MESSAGE="Need 500 kg soda", SENDER_CITY="")
+    assert (await only_lead()).tier == "cold"
+    assert await the_call() is None
+
+
+async def test_no_call_if_the_first_message_did_not_go_out(connected, wa, ctx):
+    await change(SellerSettings, voice_enabled=True)
+    wa.error = WhatsAppError(131000, retry=True)
+    await receive_lead(connected, ctx)
+    assert await the_call() is None
+
+
 @pytest.mark.parametrize(
-    "setup",
+    ("hour", "wait"), [(6, 4), (9, 4), (14, 4), (15, 19), (20, 14), (23, 11), (0, 10)]
+)
+def test_planned_inside_calling_hours(noon, hour, wait):
+    """Four hours later, or at the next 10:00."""
+    noon["hour"] = hour
+    assert round(guards.first_call_in() / timedelta(hours=1), 1) == wait
+
+
+@pytest.mark.parametrize(
+    ("changes", "recorded"),
     [
-        lambda: change(SellerSettings, voice_enabled=False),
-        lambda: change(Lead, tier="cold"),
+        ({}, True),
+        ({"QUERY_TYPE": "B"}, True),
+        ({"QUERY_TYPE": "P"}, False),
+        ({"QUERY_TYPE": "BIZ"}, False),
+        ({"QUERY_TIME": "yesterday"}, False),
+        ({"QUERY_TIME": None}, False),
     ],
 )
-async def test_no_call_is_planned(connected, ctx, setup):
-    await change(SellerSettings, voice_enabled=True)
-    await receive_lead(connected, ctx)
-    await change(Lead, tier="hot")
-    await setup()
-    await due_now(ctx, "chase_d1")
-    assert "chase_d1" in {f.kind for f in await rows(Followup) if f.status == "sent"}
-    assert await the_call() is None
-
-
-async def test_no_call_if_the_reminder_did_not_go_out(connected, wa, ctx):
-    await change(SellerSettings, voice_enabled=True)
-    await receive_lead(connected, ctx)
-    wa.error = WhatsAppError(131000, retry=True)
-    await due_now(ctx, "chase_d1")
-    assert await the_call() is None
-
-
-async def test_reply_while_the_reminder_goes_out(connected, wa, ctx):
-    await change(SellerSettings, voice_enabled=True)
-    await receive_lead(connected, ctx)
-    wa.during_send = lambda: reply(connected, "ok")
-    await due_now(ctx, "chase_d1")
-    assert await the_call() is None
+async def test_consent_comes_from_a_written_enquiry(connected, ctx, changes, recorded):
+    await receive_lead(connected, ctx, **changes)
+    found, lead = await rows(CallConsent), await only_lead()
+    assert [c.enquiry_id for c in found] == ([lead.im_lead_id] if recorded else [])
+    assert all(c.enquired_at <= lead.created_at for c in found)
 
 
 async def test_follow_up_button_never_starts_a_call(silent, wa, ctx):
@@ -645,7 +674,7 @@ async def test_follow_up_button_never_starts_a_call(silent, wa, ctx):
     lead = await only_lead()
     assert (await silent.get(f"/leads/{lead.id}")).json()["can_send"] is False
     await act(silent, "send", {}, 409)
-    assert names(wa.sent) == ["first_reply", "followup_1"]
+    assert names(wa.sent) == ["first_reply"]
 
 
 # --- What comes out of a call
@@ -657,7 +686,8 @@ async def test_buyer_who_wants_no_calls(silent, wa, ctx):
     [listed] = await rows(DndSuppression)
     lead = await only_lead()
     assert (listed.phone, listed.reason, listed.seller_id) == (BUYER, "call_stop", lead.seller_id)
-    assert wa.alerts == [] and lead.status == "replied"
+    assert wa.alerts == [] and lead.status == "first_sent"
+    assert [c.outcome for c in await rows(Call)] == ["no_calls"]
     assert not [f for f in await rows(Followup) if f.status == "scheduled"]
 
 
@@ -706,7 +736,7 @@ async def test_a_model_fills_only_gaps(silent, ctx):
     ctx["voice"].result = CallResult("answered", 60, talked)
     await due_now(ctx, "voice_call")
     page = (await silent.get(f"/leads/{(await only_lead()).id}")).json()
-    assert page["calls"][0]["answers"] == {
+    assert page["call"]["answers"] == {
         "quantity": "500 kg", "city": "Olpad", "needed_by": "this_week",
     }  # fmt: skip
     assert "43210" not in ctx["llm"].prompts[0]
@@ -717,6 +747,36 @@ async def test_a_model_is_not_asked_if_all_is_clear(silent, ctx):
     ctx["llm"] = FakeLlm()
     await due_now(ctx, "voice_call")
     assert ctx["llm"].prompts == []
+
+
+async def test_a_model_can_make_an_answer_clear(silent, wa, ctx):
+    ctx["llm"] = FakeLlm(quantity="five hundred", city="", needed_by="", budget="", order_type="")
+    ctx["voice"].result = CallResult("answered", 30, talk("Yes", "around five hundred", "Hm"))
+    await due_now(ctx, "voice_call")
+    assert [c.outcome for c in await rows(Call)] == ["qualified"]
+    assert (await only_lead()).status == "qualified" and len(wa.alerts) == 1
+
+
+async def test_a_vague_talk_still_asks_the_seller_to_call(silent, wa, ctx):
+    """The assistant has promised it."""
+    ctx["voice"].result = CallResult("answered", 30, talk("Yes", "hmm", "my factory"))
+    await due_now(ctx, "voice_call")
+    assert [c.outcome for c in await rows(Call)] == ["unclear"]
+    assert (await only_lead()).status == "first_sent" and len(wa.alerts) == 1
+
+
+async def test_a_call_is_closed_if_the_worker_stops(silent, ctx):
+    ctx["voice"].result = None  # nothing comes back
+    await due_now(ctx, "voice_call")
+    assert [c.status for c in await rows(Call)] == ["dialing"]
+    await queue_due_followups(ctx)
+    assert [c.status for c in await rows(Call)] == ["dialing"]
+    await change(Call, started_at=func.now() - timedelta(minutes=11))
+    await queue_due_followups(ctx)
+    await queue_due_followups(ctx)
+    assert [c.status for c in await rows(Call)] == ["failed"]
+    assert [e.type for e in await rows(Event)].count("call_ended") == 1
+    assert await voice_cost() == 7  # it may have happened, so the money stays counted
 
 
 async def test_missed_alert_is_sent_later(silent, wa, ctx):
@@ -753,11 +813,70 @@ async def test_voice_access(seller, capsys, monkeypatch):
         await voice_access.main("nobody@example.com", True)
 
 
+# --- The Calls page
+
+
+async def calls(client, show="all"):
+    response = await client.get(f"/calls?show={show}")
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+async def test_the_switch(connected, ctx):
+    ctx["voice"] = FakeVoice()
+    page = await calls(connected)
+    assert (page["on"], page["available"], page["simulated"]) == (False, True, True)
+    assert (await connected.post("/calls/switch", json={"on": True})).status_code == 204
+    await receive_lead(connected, ctx)
+    page = await calls(connected)
+    assert (page["on"], page["planned"]) == (True, 1) and page["next_call"]
+    assert (await connected.post("/calls/switch", json={"on": False})).status_code == 204
+    page = await calls(connected)
+    assert (page["on"], page["planned"], page["next_call"]) == (False, 0, None)
+    assert await outcome() == ("cancelled", "voice_off")
+    assert [e.payload["on"] for e in await rows(Event) if e.type == "voice_access"] == [True, False]
+
+
+async def test_the_switch_without_a_provider(connected, monkeypatch):
+    monkeypatch.setattr(get_settings(), "voice_backend", "disabled")
+    response = await connected.post("/calls/switch", json={"on": True})
+    assert (response.status_code, response.json()["detail"]) == (409, "calls_not_available")
+    assert (await calls(connected))["available"] is False
+    assert (await connected.post("/calls/switch", json={"on": False})).status_code == 204
+
+
+async def test_list_and_detail(silent, ctx):
+    await due_now(ctx, "voice_call")
+    [call] = (await calls(silent))["calls"]
+    assert (call["outcome"], call["simulated"]) == ("qualified", False)
+    assert call["lead"]["buyer_phone"] == BUYER and "turns" not in call
+    assert len((await calls(silent, "details"))["calls"]) == 1
+    assert (
+        (await calls(silent, "missed"))["total"] == (await calls(silent, "refused"))["total"] == 0
+    )
+    detail = (await silent.get(f"/calls/{call['id']}")).json()
+    assert detail["turns"][1] == ["buyer", "Yes"] and detail["seconds"] == 74
+    assert "cost_rupees" not in detail
+    assert (await silent.get("/dashboard")).json()["calls"] == {"placed": 1, "qualified": 1}
+    [task] = (await silent.get("/today")).json()["tasks"]
+    assert task["kind"] == "call_back" and task["answers"]["city"] == "Surat"
+
+
+async def test_calls_of_others_are_hidden(silent, ctx):
+    await due_now(ctx, "voice_call")
+    [call] = await rows(Call)
+    other = SIGNUP | {"email": "other@example.com", "phone": "9825099999"}
+    assert (await silent.post("/auth/signup", json=other)).status_code == 204
+    assert (await calls(silent))["total"] == 0
+    assert (await silent.get(f"/calls/{call.id}")).status_code == 404
+    silent.cookies.clear()
+    for path in ("/calls", f"/calls/{call.id}"):
+        assert (await silent.get(path)).status_code == 401
+
+
 async def test_demo_call(client, ctx, capsys):
     ctx["voice"] = MockVoice()
     await seed.main()
-    if guards.now_in_india().day < 5:
-        pytest.skip("The sample leads are too new for a call")
     async with app.state.sessionmaker() as db:
         phone = await db.scalar(
             select(Lead.buyer_phone)
@@ -771,6 +890,6 @@ async def test_demo_call(client, ctx, capsys):
             await call_lead(ctx, *job.args)
     async with app.state.sessionmaker() as db:
         lead = await db.scalar(select(Lead).where(Lead.buyer_phone == phone))
-    assert lead.status == "qualified" and "On the call: 500 kg" in lead.score_reason
+    assert lead.status == "qualified" and "On a test call: 500 kg" in lead.score_reason
     with pytest.raises(SystemExit):
         await dev_call.main(phone)

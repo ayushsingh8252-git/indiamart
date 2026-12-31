@@ -1,6 +1,5 @@
 """The dashboard: numbers, the lead list, one lead, and what a seller can do with it."""
 
-import json
 from datetime import date, datetime, timedelta
 from typing import Annotated, Literal
 from uuid import UUID
@@ -10,7 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field, computed_field
 from sqlalchemy import func, select
 
 from app.deps import CurrentSeller, Db
-from app.models import Event, Followup, Invoice, Lead, Message, Quote
+from app.models import Call, Event, Followup, Invoice, Lead, Message, Quote
 from app.services import guards
 from app.services.guards import IST, VOICE_CALL, this_month
 from app.services.invoices import money, suggest_invoice, was_recovered
@@ -59,18 +58,17 @@ class MessageOut(BaseModel):
 
 
 class CallOut(BaseModel):
+    """`simulated` means that nobody was phoned."""
+
     model_config = ConfigDict(from_attributes=True)
 
     id: UUID
-    body: str | None = Field(exclude=True)
-    call_duration_seconds: int | None
-    call_outcome: str | None
-    call_transcript: str | None
-    sent_at: datetime
-
-    @computed_field
-    def answers(self) -> dict[str, str]:
-        return json.loads(self.body or "{}")
+    status: str
+    outcome: str | None
+    started_at: datetime
+    seconds: int
+    answers: dict[str, str]
+    simulated: bool
 
 
 class FollowupOut(BaseModel):
@@ -156,7 +154,7 @@ class LeadDetail(LeadRow):
     first_reply_at: datetime | None
     can_send: bool
     messages: list[MessageOut]
-    calls: list[CallOut]
+    call: CallOut | None  # there is never more than one
     suggested_invoice: dict | None  # for the won quote
     followups: list[FollowupOut]
     quotes: list[QuoteOut]
@@ -196,7 +194,16 @@ async def dashboard(seller: CurrentSeller, db: Db) -> dict:
             )
         )
     ).one()
+    calls = (
+        await db.execute(
+            select(
+                func.count().label("placed"),
+                func.count().filter(Call.outcome == "qualified").label("qualified"),
+            ).where(Call.seller_id == seller.id, Call.started_at >= month)
+        )
+    ).one()
     return dict(row._mapping) | {
+        "calls": dict(calls._mapping),
         "quotes": dict(quotes._mapping),
         "money": await money(db, seller.id, month),
     }
@@ -247,9 +254,7 @@ async def lead_detail(lead_id: UUID, seller: CurrentSeller, db: Db) -> LeadDetai
     lead = await db.get(Lead, lead_id)
     if lead is None or lead.seller_id != seller.id:
         raise HTTPException(404, "no_such_lead")
-    messages = await db.scalars(
-        select(Message).where(Message.lead_id == lead.id).order_by(Message.sent_at)
-    )
+    call = await db.scalar(select(Call).where(Call.lead_id == lead.id))
     followups = await db.scalars(
         select(Followup).where(Followup.lead_id == lead.id).order_by(Followup.due_at)
     )
@@ -260,7 +265,6 @@ async def lead_detail(lead_id: UUID, seller: CurrentSeller, db: Db) -> LeadDetai
     waiting = any(
         f.status == "scheduled" and not f.invoice_id and f.kind != VOICE_CALL for f in followups
     )
-    messages = messages.all()
     quotes = await db.scalars(
         select(Quote).where(Quote.lead_id == lead.id).order_by(Quote.sent_at.desc())
     )
@@ -275,8 +279,8 @@ async def lead_detail(lead_id: UUID, seller: CurrentSeller, db: Db) -> LeadDetai
     return LeadDetail(
         **row,
         can_send=waiting or (may_get_first_reply(lead) and not first_reply_started),
-        messages=[MessageOut.model_validate(m) for m in messages if m.channel == "whatsapp"],
-        calls=[CallOut.model_validate(m) for m in messages if m.channel == "voice"],
+        messages=await thread_of(db, lead.id),
+        call=call and CallOut.model_validate(call),
         followups=[FollowupOut.model_validate(f) for f in followups],
         quotes=[QuoteOut.model_validate(q) for q in quotes],
         invoices=[invoice_out(i, recovered) for i, recovered in invoices],

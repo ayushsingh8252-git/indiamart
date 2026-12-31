@@ -5,7 +5,7 @@ Format: https://help.indiamart.com/knowledge-base/integration-of-indiamarts-lead
 
 import json
 import re
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta, timezone
 from typing import Any
 from uuid import UUID
 
@@ -13,8 +13,13 @@ from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import Event, Lead, WebhookInbox
+from app.models import CallConsent, Event, Lead, WebhookInbox
 from app.schemas import indian_mobile
+
+INDIA = timezone(timedelta(hours=5, minutes=30))
+# The buyer wrote to the seller, or posted what they need. P (a phone call) and BIZ (a
+# catalogue view) leave nothing in writing, so they never allow an AI call
+WRITTEN = {"W", "B", "WA"}
 
 
 class BadPayload(Exception):
@@ -69,6 +74,14 @@ def parse_lead(raw: str) -> tuple[dict[str, str | None], dict[str, str | None]]:
     return lead, {"query_type": first("QUERY_TYPE"), "query_time": first("QUERY_TIME")}
 
 
+def enquiry_time(value: str | None) -> datetime | None:
+    """IndiaMART writes Indian time without saying so."""
+    try:
+        return datetime.strptime(value or "", "%Y-%m-%d %H:%M:%S").replace(tzinfo=INDIA)
+    except ValueError:
+        return None
+
+
 async def process_payload(db: AsyncSession, inbox_id: UUID) -> UUID | None:
     """Returns the new lead, if there is one.
 
@@ -105,5 +118,17 @@ async def process_payload(db: AsyncSession, inbox_id: UUID) -> UUID | None:
                     payload=details,
                 )
             )
+            asked_at = enquiry_time(details["query_time"])
+            if asked_at and lead["query_type"] in WRITTEN:
+                db.add(
+                    CallConsent(
+                        seller_id=inbox.seller_id,
+                        lead_id=lead_id,
+                        source="indiamart",
+                        enquiry_id=lead["im_lead_id"],
+                        query_type=lead["query_type"],
+                        enquired_at=min(asked_at, inbox.received_at),
+                    )
+                )
     await db.commit()
     return lead_id

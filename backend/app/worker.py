@@ -22,7 +22,7 @@ from app.services.alerts import (
     replies_without_alert,
     without_alert,
 )
-from app.services.calls import make_call
+from app.services.calls import close_lost_calls, make_call, read_answers
 from app.services.guards import IST, VOICE_CALL
 from app.services.lead_scoring import score_lead
 from app.services.llm import make_llm
@@ -147,10 +147,14 @@ async def alert_seller_of_payment(ctx: dict, lead_id: str) -> None:
 
 
 async def call_lead(ctx: dict, followup_id: str) -> None:
-    async with ctx["sessionmaker"]() as db:
-        lead_id = await db.scalar(select(Followup.lead_id).where(Followup.id == UUID(followup_id)))
-    called = await make_call(ctx["sessionmaker"], ctx["voice"], ctx["llm"], UUID(followup_id))
-    if called.tell:
+    called = await make_call(ctx["sessionmaker"], ctx["voice"], UUID(followup_id))
+    if called.call_id:
+        await read_call(ctx, str(called.call_id))
+
+
+async def read_call(ctx: dict, call_id: str) -> None:
+    lead_id = await read_answers(ctx["sessionmaker"], ctx["llm"], UUID(call_id))
+    if lead_id:
         await alert_seller_of_call(ctx, str(lead_id))
 
 
@@ -186,6 +190,7 @@ async def queue_due_followups(ctx: dict) -> None:
             )
             .values(status="failed", cancelled_reason="interrupted")
         )
+        await close_lost_calls(db)
         await db.commit()
         due = await db.scalars(
             select(Followup.id)
@@ -323,6 +328,7 @@ class WorkerSettings:
         read_payment_reply,
         alert_seller_of_payment,
         call_lead,
+        read_call,
         alert_seller_of_call,
         sync_seller_templates,
     ]

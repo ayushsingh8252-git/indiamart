@@ -46,6 +46,7 @@ const ERRORS: Record<string, MessageKey> = {
   quote_answered: "error.quote_answered",
   quote_replaced: "error.quote_replaced",
   invoice_exists_already: "error.invoice_exists_already",
+  calls_not_available: "error.calls_not_available",
 };
 
 type Result = { response: Response; error?: undefined } | { error: MessageKey };
@@ -271,6 +272,12 @@ export async function changeInvoice(_: FormState, form: FormData): Promise<FormS
   revalidatePath("/", "layout");
   // The page of a deleted invoice is gone
   if (!error && action === "delete" && form.get("alone")) redirect("/payments");
+  return { error };
+}
+
+export async function switchCalls(_: FormState, form: FormData): Promise<FormState> {
+  const { error } = await send("/calls/switch", { on: form.get("on") === "yes" });
+  revalidatePath("/", "layout");
   return { error };
 }
 

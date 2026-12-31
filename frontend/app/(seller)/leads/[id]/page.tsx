@@ -5,7 +5,7 @@ import type { ReactNode } from "react";
 
 import { sendNow, updateLead } from "@/app/actions";
 import { ActionForm } from "@/components/action-form";
-import { Calls } from "@/components/calls";
+import { CallCard } from "@/components/calls";
 import { CallLink, WhatsAppLink } from "@/components/contact-links";
 import { Invoices } from "@/components/invoices";
 import { Quotes } from "@/components/quotes";
@@ -146,7 +146,7 @@ export default async function LeadPage({ params }: { params: Promise<{ id: strin
               </Detail>
             </dl>
           </Card>
-          <Calls calls={lead.calls} />
+          {lead.call && <CallCard call={lead.call} />}
           <Card>
             <h2 className="text-lg font-bold">{t("lead.thread")}</h2>
             <Thread messages={lead.messages} />

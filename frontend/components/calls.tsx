@@ -1,58 +1,75 @@
+import { FlaskConical } from "lucide-react";
+import Link from "next/link";
+
 import { Card } from "@/components/page";
+import { buttonVariants } from "@/components/ui/button";
 import type { Call } from "@/lib/api";
-import { answerText } from "@/lib/calls";
+import { ANSWERS, answerText, resultKey } from "@/lib/calls";
 import { dateTime } from "@/lib/dates";
-import { getLang, getTranslator, type MessageKey } from "@/lib/i18n";
+import { getLang, getTranslator } from "@/lib/i18n";
+import { cn } from "@/lib/utils";
 
-/** Shown once the AI assistant has called this buyer. */
-export async function Calls({ calls }: { calls: Call[] }) {
-  if (!calls.length) return null;
+/** Nobody may mistake a simulated call for a real one. */
+export async function TestCall() {
+  const t = await getTranslator();
+  return (
+    <span className="inline-flex items-center gap-2 font-medium" data-test-call>
+      <FlaskConical aria-hidden className="size-5 shrink-0 text-accent" />
+      {t("call.test")}
+    </span>
+  );
+}
+
+export async function CallResult({ call }: { call: Call }) {
+  const t = await getTranslator();
+  return (
+    <span
+      data-result={call.outcome ?? call.status}
+      className={cn(
+        "inline-block rounded-lg border-2 border-border px-2 font-medium",
+        call.outcome === "qualified" && "border-success bg-success/10",
+      )}
+    >
+      {t(resultKey(call))}
+    </span>
+  );
+}
+
+export async function CallAnswers({ call }: { call: Call }) {
+  const t = await getTranslator();
+  const known = ANSWERS.filter((name) => call.answers[name]);
+  if (!known.length) return null;
+  return (
+    <dl className="grid gap-3 sm:grid-cols-2">
+      {known.map((name) => (
+        <div key={name}>
+          <dt className="text-muted-foreground">{t(`call.${name}`)}</dt>
+          <dd className="text-lg font-medium break-words">
+            {answerText(t, name, call.answers[name] ?? "")}
+          </dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+/** On the page of a lead that the AI assistant has called. */
+export async function CallCard({ call }: { call: Call }) {
   const [t, lang] = await Promise.all([getTranslator(), getLang()]);
-
   return (
     <Card>
       <h2 className="text-lg font-bold">{t("call.title")}</h2>
-      {calls.map((call) => {
-        const seconds = call.call_duration_seconds ?? 0;
-        const length = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
-        const answers = (["quantity", "city", "needed_by", "budget", "order_type"] as const).filter(
-          (name) => call.answers[name],
-        );
-        const outcome: MessageKey = `call.outcome.${call.call_outcome}`;
-        return (
-          <div key={call.id} className="flex flex-col gap-3">
-            <div>
-              <p className="font-medium">
-                {t(outcome)}
-                {call.call_outcome === "answered" && ` · ${length} ${t("call.minutes")}`}
-              </p>
-              <p className="text-muted-foreground">{dateTime(call.sent_at, lang)}</p>
-            </div>
-            {answers.length > 0 ? (
-              <dl className="grid gap-3 sm:grid-cols-2">
-                {answers.map((name) => (
-                  <div key={name}>
-                    <dt className="text-muted-foreground">{t(`call.${name}`)}</dt>
-                    <dd className="break-words">{answerText(t, name, call.answers[name] ?? "")}</dd>
-                  </div>
-                ))}
-              </dl>
-            ) : (
-              call.call_outcome === "answered" && <p>{t("call.no_answers")}</p>
-            )}
-            {call.call_transcript && (
-              <details>
-                <summary className="min-h-11 cursor-pointer py-2.5 font-medium">
-                  {t("call.transcript")}
-                </summary>
-                <p className="mt-2 rounded-lg bg-surface p-3 break-words whitespace-pre-wrap">
-                  {call.call_transcript}
-                </p>
-              </details>
-            )}
-          </div>
-        );
-      })}
+      {call.simulated && <TestCall />}
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <CallResult call={call} />
+        <span className="text-muted-foreground">{dateTime(call.started_at, lang)}</span>
+      </div>
+      <CallAnswers call={call} />
+      {call.outcome && (
+        <Link href={`/calls/${call.id}`} className={buttonVariants({ variant: "secondary" })}>
+          {t("call.transcript")}
+        </Link>
+      )}
     </Card>
   );
 }

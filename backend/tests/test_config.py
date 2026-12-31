@@ -27,7 +27,14 @@ def test_bad_key_is_rejected_without_leaking_it(monkeypatch):
 @pytest.mark.parametrize("missing", ["META_APP_ID", "META_APP_SECRET", "META_VERIFY_TOKEN"])
 def test_real_whatsapp_needs_its_secrets(monkeypatch, missing):
     monkeypatch.setenv("WHATSAPP_BACKEND", "meta")
+    monkeypatch.setenv("VOICE_BACKEND", "disabled")
     Settings()
     monkeypatch.setenv(missing, "")
     with pytest.raises(ValidationError):
+        Settings()
+
+
+def test_pretended_calls_never_reach_real_leads(monkeypatch):
+    monkeypatch.setenv("WHATSAPP_BACKEND", "meta")
+    with pytest.raises(ValidationError, match="VOICE_BACKEND"):
         Settings()

@@ -1,6 +1,5 @@
 """What the seller should do today: a short list, worked out from what has happened."""
 
-import json
 from datetime import UTC, datetime, timedelta
 from typing import NamedTuple
 from uuid import UUID
@@ -11,6 +10,7 @@ from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import (
+    Call,
     Event,
     Followup,
     Invoice,
@@ -187,29 +187,21 @@ async def tasks_for(db: AsyncSession, seller_id: UUID) -> list[Task]:
 
 
 async def last_words(db: AsyncSession, tasks: list[Task]) -> dict[UUID, Message]:
-    """The buyer's latest message, or their latest call, for the tasks about one."""
-    said: dict[UUID, Message] = {}
-    for kinds, direction, channel in (
-        (("reply", "dispute", "check_payment"), "in", "whatsapp"),
-        (("call_back",), "out", "voice"),
-    ):
-        ids = [task.lead.id for task in tasks if task.kind in kinds]
-        latest = await db.scalars(
-            select(Message)
-            .where(
-                Message.lead_id.in_(ids),
-                Message.direction == direction,
-                Message.channel == channel,
-            )
-            .ext(distinct_on(Message.lead_id))
-            .order_by(Message.lead_id, Message.sent_at.desc())
-        )
-        said |= {message.lead_id: message for message in latest}
-    return said
+    """The buyer's latest message, for the tasks about one."""
+    ids = [t.lead.id for t in tasks if t.kind in ("reply", "dispute", "check_payment")]
+    latest = await db.scalars(
+        select(Message)
+        .where(Message.lead_id.in_(ids), Message.direction == "in")
+        .ext(distinct_on(Message.lead_id))
+        .order_by(Message.lead_id, Message.sent_at.desc())
+    )
+    return {message.lead_id: message for message in latest}
 
 
-def answers_of(call: Message | None) -> dict[str, str]:
-    return json.loads(call.body or "{}") if call else {}
+async def calls_for(db: AsyncSession, tasks: list[Task]) -> dict[UUID, Call]:
+    ids = [task.lead.id for task in tasks if task.kind == "call_back"]
+    calls = await db.scalars(select(Call).where(Call.lead_id.in_(ids)))
+    return {call.lead_id: call for call in calls}
 
 
 async def problem(db: AsyncSession, redis: Redis, seller: Seller) -> str | None:

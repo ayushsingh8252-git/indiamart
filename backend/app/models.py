@@ -101,11 +101,12 @@ class Message(Base):
     lead_id: Mapped[LeadId]
     seller_id: Mapped[SellerId]
     direction: Mapped[Str]  # out | in
-    channel: Mapped[Str]  # whatsapp | voice
+    channel: Mapped[Str]  # whatsapp; old rows may say voice
     template_name: Mapped[Str | None]
     body: Mapped[Str | None]
     media_url: Mapped[Str | None]
     wa_message_id: Mapped[Str | None] = mapped_column(unique=True)
+    # Not used any more: calls have their own table
     call_duration_seconds: Mapped[int | None]
     call_outcome: Mapped[Str | None]  # answered | no_answer | busy | failed
     call_transcript: Mapped[Str | None]
@@ -213,6 +214,57 @@ class Followup(Base):
     status: Mapped[Str] = mapped_column(server_default="scheduled")
     sent_at: Mapped[Time | None]
     cancelled_reason: Mapped[Str | None]  # see services/guards.py
+    created_at: Mapped[CreatedAt]
+
+
+class Call(Base):
+    """An AI call. The unique lead makes a second attempt impossible (Section 1)."""
+
+    __tablename__ = "calls"
+    __table_args__ = (
+        UniqueConstraint("lead_id", name="uq_calls_lead"),
+        Index("ix_calls_seller_started", "seller_id", "started_at"),
+    )
+
+    id: Mapped[Id]
+    lead_id: Mapped[LeadId]
+    seller_id: Mapped[SellerId]
+    followup_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("followups.id", ondelete="SET NULL")
+    )
+    provider: Mapped[Str]  # "mock" means simulated: nobody was phoned
+    # dialing | completed | capped (stopped after two minutes) | no_answer | busy | failed
+    status: Mapped[Str] = mapped_column(server_default="dialing")
+    # qualified | unclear | not_interested | no_calls. Empty if the buyer said nothing
+    outcome: Mapped[Str | None]
+    started_at: Mapped[CreatedAt]
+    seconds: Mapped[int] = mapped_column(server_default="0")
+    # While dialing, what the longest allowed call would cost
+    cost_rupees: Mapped[Decimal] = mapped_column(Numeric(8, 4), server_default="0")
+    answers: Mapped[dict[str, str]] = mapped_column(JSONB, server_default="{}")
+    turns: Mapped[list[list[str]]] = mapped_column(JSONB, server_default="[]")  # [speaker, text]
+
+    @property
+    def simulated(self) -> bool:
+        return self.provider == "mock"
+
+
+class CallConsent(Base):
+    """The written enquiry that allows a call. Kept as proof; no phone number in here."""
+
+    __tablename__ = "call_consents"
+    __table_args__ = (
+        UniqueConstraint("lead_id", name="uq_call_consents_lead"),
+        Index("ix_call_consents_seller", "seller_id", "enquired_at"),
+    )
+
+    id: Mapped[Id]
+    lead_id: Mapped[LeadId]
+    seller_id: Mapped[SellerId]
+    source: Mapped[Str]  # indiamart
+    enquiry_id: Mapped[Str]  # IndiaMART's number for the enquiry
+    query_type: Mapped[Str]
+    enquired_at: Mapped[Time]
     created_at: Mapped[CreatedAt]
 
 

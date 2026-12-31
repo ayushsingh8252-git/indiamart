@@ -1,4 +1,4 @@
-import { LogOut, MessageCircle, Package, Plug } from "lucide-react";
+import { LogOut, MessageCircle, Package, PhoneOutgoing, Plug } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
 
@@ -55,6 +55,10 @@ export async function Shell({ seller, children }: { seller: Seller; children: Re
       <div className="min-w-0 flex-1">
         <header className="sticky top-0 z-10 flex items-center gap-2 border-b border-border bg-background px-4 py-2 lg:px-6">
           <MobileMenu>
+            <Link href="/calls" className={`${item} mb-4`}>
+              <PhoneOutgoing aria-hidden className="size-5 text-primary" />
+              {t("nav.calls")}
+            </Link>
             <SetUp />
             <HelpLink className="mt-4 w-full sm:hidden" />
           </MobileMenu>

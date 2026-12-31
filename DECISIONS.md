@@ -29,8 +29,25 @@ Where the spec was unclear, outdated or in conflict, this is what we do instead.
 | 5 | Seller alerts | Need an approved template on the platform number |
 | 8 | Reply to a payment reminder | Cancels every follow-up. A promised date then creates new reminders after it |
 | 8 | Buyer says "paid" | Mark the invoice paid, as the spec says, and give the seller a one-tap undo |
-| 9 | When to call | 4 hours after the first follow-up with no reply. The spec gives three timings; Section 1 wins |
+| 9 | When to call | Changed in step 3: 4 hours after the first message with no reply |
 | 12 | Landing page | "17 of 40" is shown as an example. "Works with" is plain text, with no logos until permission is given |
+
+## Step 3 after Phase 9: calls
+
+This follows the owner's Stage 2 prompt. Where it differs:
+
+- **When:** 4 hours after the first message, as Stage 2 asks (before: 4 hours after the day 1 reminder). Outside 10:00–19:00 the call waits for the next 10:00. Stage 2 would drop it, but its own build notes also say "call will be placed after 10 AM".
+- **Still simulated.** No real provider can be switched on. Simulated calls carry a "Test call" label everywhere, because their answers are made up. They cannot be combined with the real WhatsApp, so that made-up answers never land on real leads.
+- **The seller has one switch** and no budget field. The ₹300 cap still applies inside. Turning it off cancels planned calls at once; turning it on applies to new leads.
+- **`calls`** holds one row per lead, and the database refuses a second one. What was said is stored there turn by turn, so `voice_transcripts` is not needed. There is no phone number in it, because full numbers belong only in `leads`.
+- **Old calls** were copied from `messages`, which stays as it was. Its `call_*` columns are no longer used.
+- **`call_consents`** records the written IndiaMART enquiry behind each call. No record, or an enquiry older than 7 days, means no call. Phone enquiries and catalogue views are not in writing.
+- **Results:** details found, unclear, not interested, no more calls. Only "details found" changes the lead's status, as Stage 2 asks. After an unclear talk the seller is still asked to call, because the assistant has promised it.
+- **"Not interested" and "do not call me"** do not alert the seller.
+- **Names:** the planned call stays `voice_call`, a skipped one `call_skipped`, and the paths have no `/api`.
+- **Results by webhook:** `/webhooks/voice/{call}/{token}`. The token belongs to one call, because Sarvam does not sign these messages. A wrong token gets 401, and a second report changes nothing. It is ready for step 4; the simulation does not need it.
+- **A call that never reports back** is closed after 10 minutes. Its cost stays counted, because it may have taken place.
+- **On a phone, "AI calls" is in the menu.** Five tabs would be too narrow to read. Calls that need the seller appear on Today anyway.
 
 ## Step 2 after Phase 9: quotes and payments
 
@@ -67,7 +84,7 @@ The order of work changed on 31 December 2026: simple experience, quotes and pay
 ## Phase 9
 
 - **Only a simulated phone provider.** The settings do not accept a real one. Sarvam or Bolna is added once the DLT registration is done and one is chosen. A new provider only has to dial, wait, hang up and return the transcript.
-- **When:** 4 hours after the day 1 reminder, if the buyer has not answered. The spec gives three timings; this follows Section 1 ("after first follow-up + 4 hours").
+- **When:** changed in step 3, see above.
 - **Who:** hot and warm leads of sellers with calls allowed. A reply, a quote, "won" or "lost" cancels the call.
 - **All rules are checked again just before dialing:** DND list, 10:00–19:00, budget, 50 calls a day per seller, pauses. The last call starts at 18:57, so that it is over by 19:00.
 - **Two-minute limit:** our own clock hangs up 120 seconds after the buyer picks up, whatever the provider does. It rings for at most 45 seconds.
@@ -77,7 +94,7 @@ The order of work changed on 31 December 2026: simple experience, quotes and pay
 - **Answers** must be in the buyer's own words. Rules read them first; AI only fills gaps. They appear on the lead and in the score reason. The score itself does not change.
 - **After an answered call** the enquiry reminders stop, and the seller is alerted, because the assistant has promised a call back. The spec does not mention this alert.
 - **"Don't call me"** puts the buyer on that seller's DND list for calls and stops the reminders.
-- **No new tables.** A planned call is a row in `followups` (`voice_call`). The answers are stored as JSON in `messages.body`.
+- **Tables:** a planned call is a row in `followups` (`voice_call`). Since step 3, what came out of it is in `calls`.
 - **At most 5 calls at once,** so that calls never delay first replies.
 
 ## Phase 8

@@ -34,6 +34,8 @@ QUESTIONS = {
     "order_type": "Is this a one-time order or regular supply?",
 }
 CLOSING = "Thank you. Our sales executive will call you shortly."
+# The only answer to "what is the price?"
+NO_PRICE = "Our sales executive will share the price with you. I am only noting your requirement."
 SCRIPTS = {SCRIPT: (OPENING, *QUESTIONS.values(), CLOSING)}
 _PRICE = re.compile(r"₹|\b(?:rs|inr|rupees?|price|rate)\b", re.IGNORECASE)
 
@@ -46,8 +48,16 @@ class CallResult(NamedTuple):
     transcript: tuple[Turn, ...] = ()
 
 
+Report = dict[str, Any]  # what a provider sends to our webhook after a call
+
+
 class VoiceError(Exception):
     """The provider could not do what we asked."""
+
+
+def storable(text: Any) -> str:
+    """PostgreSQL refuses some characters that JSON allows."""
+    return str(text).replace("\x00", "").encode("utf-8", "replace").decode()
 
 
 def script_lines(script_id: str, metadata: dict[str, Any]) -> list[str]:
@@ -60,12 +70,14 @@ def script_lines(script_id: str, metadata: dict[str, Any]) -> list[str]:
 
 
 class VoiceProvider(ABC):
+    name: str = "test"
     rupees_per_minute: Decimal
 
     async def place_call(
         self, to_phone: str, script_id: str, metadata: dict[str, Any]
-    ) -> CallResult:
-        """Returns when the call is over, at the latest MAX_SECONDS after the buyer picked up."""
+    ) -> CallResult | None:
+        """None means that the result comes later, to /webhooks/voice. Otherwise returns when
+        the call is over, at the latest MAX_SECONDS after the buyer picked up."""
         clock = asyncio.get_running_loop().time
         try:
             call = await self.start(to_phone, script_lines(script_id, metadata))
@@ -112,6 +124,10 @@ class VoiceProvider(ABC):
             except VoiceError as exc:
                 log.error("Could not hang up: %s", exc)
 
+    def read_report(self, report: Report) -> CallResult:
+        """Reads what the provider sent to the webhook. VoiceError if it makes no sense."""
+        raise VoiceError("this provider sends no reports")
+
     @abstractmethod
     async def start(self, to_phone: str, lines: list[str]) -> Any:
         """Dials. Also tell the provider to stop by itself after MAX_SECONDS, and to begin the
@@ -135,6 +151,7 @@ class VoiceProvider(ABC):
 class MockVoice(VoiceProvider):
     """Dials nobody. Numbers ending in 9 do not answer, and those ending in 8 are busy."""
 
+    name = "mock"
     rupees_per_minute = Decimal("3.50")
     ANSWERS = (
         "Yes, tell me",
@@ -163,6 +180,21 @@ class MockVoice(VoiceProvider):
         for line, answer in zip(asked, self.ANSWERS, strict=True):
             turns += [("ai", line), ("buyer", answer)]
         return [*turns, ("ai", closing)]
+
+    def read_report(self, report: Report) -> CallResult:
+        """In the format of Sarvam, the provider that is planned."""
+        status = "answered" if report.get("status") == "connected" else report.get("status")
+        if status not in ("answered", "no_answer", "busy", "failed"):
+            raise VoiceError("unknown status")
+        try:
+            seconds = math.ceil(float(report.get("duration") or 0))
+            turns = tuple(
+                ("ai" if turn["role"] == "agent" else "buyer", storable(turn["en_text"]))
+                for turn in report.get("interaction_transcript") or ()
+            )
+        except (TypeError, ValueError, KeyError, OverflowError):
+            raise VoiceError("unreadable report") from None
+        return CallResult(status, max(seconds, 0) if status == "answered" else 0, turns)
 
 
 def make_voice(settings: Settings) -> VoiceProvider | None:

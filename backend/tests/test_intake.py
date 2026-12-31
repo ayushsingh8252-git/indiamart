@@ -2,7 +2,7 @@ import asyncio
 import json
 import logging
 import time
-from datetime import timedelta
+from datetime import datetime, timedelta
 from decimal import Decimal
 
 import pytest
@@ -11,6 +11,7 @@ from sqlalchemy import func, select, update
 from app.db import make_engine, make_sessionmaker
 from app.main import HideWebhookSecret, app
 from app.models import Event, Lead, Message, WebhookInbox
+from app.services.guards import IST
 from app.services.llm import Llm
 from app.worker import (
     delete_old_raw_leads,
@@ -23,7 +24,7 @@ from tests.conftest import SIGNUP
 LEAD = {
     "UNIQUE_QUERY_ID": "621654886",
     "QUERY_TYPE": "W",
-    "QUERY_TIME": "2026-12-31 11:17:14",
+    "QUERY_TIME": (datetime.now(IST) - timedelta(minutes=5)).strftime("%Y-%m-%d %H:%M:%S"),
     "SENDER_NAME": "Prabhat",
     "SENDER_MOBILE": "+91-9999999999",
     "SENDER_EMAIL": "prabhat@example.com",

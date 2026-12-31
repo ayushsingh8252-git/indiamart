@@ -65,6 +65,9 @@ class Settings(BaseSettings):
             raise ValueError(
                 "WHATSAPP_BACKEND=meta needs META_APP_ID, META_APP_SECRET and META_VERIFY_TOKEN"
             )
+        if self.whatsapp_backend == "meta" and self.voice_backend == "mock":
+            # Pretended calls would put invented answers on real leads
+            raise ValueError("VOICE_BACKEND=mock cannot be used with WHATSAPP_BACKEND=meta")
         return self
 
     @field_validator("fernet_key")

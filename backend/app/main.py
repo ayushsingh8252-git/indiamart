@@ -13,7 +13,7 @@ from sqlalchemy import text
 
 from app.config import get_settings
 from app.db import make_engine, make_sessionmaker
-from app.routes import auth, invoices, leads, quotes, seller, today, webhooks, whatsapp
+from app.routes import auth, calls, invoices, leads, quotes, seller, today, webhooks, whatsapp
 from app.services.whatsapp import make_whatsapp
 
 log = logging.getLogger("uvicorn.error")
@@ -55,6 +55,7 @@ app.include_router(today.router)
 app.include_router(leads.router)
 app.include_router(quotes.router)
 app.include_router(invoices.router)
+app.include_router(calls.router)
 app.include_router(webhooks.router)
 app.include_router(whatsapp.router)
 

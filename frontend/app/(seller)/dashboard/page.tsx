@@ -1,4 +1,4 @@
-import { CircleCheck, Inbox, MessageSquareReply, Timer } from "lucide-react";
+import { CircleCheck, Inbox, MessageSquareReply, PhoneOutgoing, Timer } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
 
@@ -24,7 +24,7 @@ function Tile({ label, icon, children }: { label: string; icon?: ReactNode; chil
 
 async function NumberTiles({ numbers }: { numbers: Numbers }) {
   const t = await getTranslator();
-  const { received, touched_quickly, replies, quotes, money } = numbers;
+  const { received, touched_quickly, replies, quotes, money, calls } = numbers;
   const icon = "mt-0.5 size-5 shrink-0 text-primary";
   const big = "text-3xl font-bold lg:text-4xl";
   return (
@@ -52,6 +52,26 @@ async function NumberTiles({ numbers }: { numbers: Numbers }) {
           </Tile>
         </div>
       </dl>
+      {calls.placed > 0 && (
+        <dl className="grid">
+          <Tile
+            label={t("nav.calls")}
+            icon={<PhoneOutgoing aria-hidden className={icon} />}
+          >
+            <span className="block">
+              {t("calls.month")
+                .replace("{placed}", String(calls.placed))
+                .replace("{details}", String(calls.qualified))}
+            </span>
+            <Link
+              href="/calls"
+              className="inline-flex min-h-11 items-center font-medium text-primary underline"
+            >
+              {t("calls.see")}
+            </Link>
+          </Tile>
+        </dl>
+      )}
       <dl className="grid gap-3 lg:grid-cols-[2fr_1fr]">
         <Tile label={t("numbers.quotes")}>
           {quotes.sent > 0 ? (

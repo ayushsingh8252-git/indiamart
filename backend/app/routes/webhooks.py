@@ -1,4 +1,6 @@
 import asyncio
+import hmac
+import json
 import logging
 from uuid import UUID
 
@@ -7,7 +9,10 @@ from redis.exceptions import RedisError
 from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 
+from app.config import get_settings
 from app.models import Event, Seller, WebhookInbox
+from app.services.calls import finish_call, report_token
+from app.services.voice import VoiceError, make_voice
 
 router = APIRouter(prefix="/webhooks")
 log = logging.getLogger("uvicorn.error")
@@ -67,4 +72,32 @@ async def receive_indiamart_lead(secret: str, request: Request) -> dict[str, str
         except (TimeoutError, RedisError, OSError) as exc:
             # The lead is saved; process_missed_leads picks it up within a minute or two
             log.warning("Lead saved but not queued: %s", type(exc).__name__)
+    return {"status": "ok"}
+
+
+@router.post("/voice/{call_id}/{token}")
+async def receive_call_result(call_id: UUID, token: str, request: Request) -> dict[str, str]:
+    """How a call ended. The same result may arrive twice; the second one changes nothing."""
+    settings, state = get_settings(), request.app.state
+    if not hmac.compare_digest(token.encode(), report_token(settings.jwt_secret, call_id).encode()):
+        raise HTTPException(401, "bad_signature")
+    voice = make_voice(settings)
+    if voice is None:
+        raise HTTPException(404, "unknown_address")
+    raw = await read_body(request)
+    try:
+        report = json.loads(raw or "")
+        if not isinstance(report, dict):
+            raise VoiceError("not an object")
+        result = voice.read_report(report)
+    except (ValueError, RecursionError, VoiceError) as exc:
+        log.error("Unreadable result for call %s: %s", call_id, type(exc).__name__)
+        raise HTTPException(422, "unreadable") from None
+    called = await finish_call(state.sessionmaker, voice, call_id, result)
+    if called and called.call_id:
+        try:
+            await state.redis.enqueue_job("read_call", str(called.call_id))
+        except (RedisError, OSError) as exc:
+            # The seller is still told: queue_missed_alerts looks for ended calls
+            log.warning("Call saved but not queued: %s", type(exc).__name__)
     return {"status": "ok"}

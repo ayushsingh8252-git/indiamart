@@ -3,7 +3,6 @@
 Sent from LeadLocker's WhatsApp number; by email if that is not possible.
 """
 
-import json
 import logging
 from datetime import date, datetime, timedelta
 from typing import NamedTuple
@@ -15,7 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import aliased
 
 from app.email import EmailSender
-from app.models import Event, Invoice, Lead, Message, Seller
+from app.models import Call, Event, Invoice, Lead, Seller
 from app.services.call_answers import summary
 from app.services.guards import IST, add_usage, price, this_month
 from app.services.templates import LANGUAGE, fill, indian_date, meta_name, one_line, rupees
@@ -266,16 +265,11 @@ async def alert_call(c: Channels, lead_id: UUID) -> None:
         if lead is None or lead.status == "lost":
             return
         seller = await db.get(Seller, lead.seller_id)
-        answers = await db.scalar(
-            select(Message.body)
-            .where(Message.lead_id == lead_id, Message.channel == "voice")
-            .order_by(Message.sent_at.desc())
-            .limit(1)
-        )
+        answers = await db.scalar(select(Call.answers).where(Call.lead_id == lead_id))
     values = [
         one_line(lead.buyer_name, "a buyer"),
         one_line(lead.product_asked, "your product"),
-        one_line(summary(json.loads(answers or "{}")), "please ask, nothing clear was said"),
+        one_line(summary(answers or {}), "please ask, nothing clear was said"),
         one_line(lead.buyer_phone, "see LeadLocker"),
         f"{c.base_url}/leads/{lead.id}",
     ]

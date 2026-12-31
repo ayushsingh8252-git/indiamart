@@ -1,6 +1,6 @@
 "use client";
 
-import { CalendarCheck, FileText, Inbox, IndianRupee } from "lucide-react";
+import { CalendarCheck, FileText, Inbox, IndianRupee, PhoneOutgoing } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
@@ -13,6 +13,8 @@ const TABS = [
   { href: "/quotes", label: "nav.quotes", Icon: FileText },
   { href: "/payments", label: "nav.payments", Icon: IndianRupee },
 ] as const;
+// On a phone this one is in the menu: five tabs would be too narrow to read
+const CALLS = { href: "/calls", label: "nav.calls", Icon: PhoneOutgoing } as const;
 
 /** The main pages: along the bottom on a phone, at the side on a computer. */
 export function Tabs({ place }: { place: "bottom" | "side" }) {
@@ -28,7 +30,7 @@ export function Tabs({ place }: { place: "bottom" | "side" }) {
           : "flex flex-col gap-1"
       }
     >
-      {TABS.map(({ href, label, Icon }) => {
+      {(bottom ? TABS : [...TABS, CALLS]).map(({ href, label, Icon }) => {
         const active = path === href || path.startsWith(`${href}/`);
         return (
           <Link

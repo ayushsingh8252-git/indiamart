@@ -30,7 +30,7 @@ export const OUTCOMES = [
   "quote_sent", "quote_chase_off", "waiting", "skipped", "failed",
   "invoice_paid", "disputed", "too_late", "not_due_yet", "payment_reminders_off", "rescheduled",
   "buyer_answered_call", "lead_cold", "voice_off", "on_dnd_list", "already_called",
-  "call_too_late", "voice_budget_hit", "call_failed",
+  "call_too_late", "voice_budget_hit", "call_failed", "no_written_enquiry",
 ] as const;
 
 // What a seller can do with an invoice; the names are also the paths in the API
@@ -40,4 +40,7 @@ export const QUOTE_FILTERS = ["all", "waiting", "answered", "won", "lost"] as co
 export type QuoteFilter = (typeof QUOTE_FILTERS)[number];
 export const INVOICE_FILTERS = ["all", "late", "unpaid", "paid", "disputed"] as const;
 export type InvoiceFilter = (typeof INVOICE_FILTERS)[number];
+// Keep in step with `show` in backend/app/routes/calls.py
+export const CALL_FILTERS = ["all", "details", "missed", "refused"] as const;
+export type CallFilter = (typeof CALL_FILTERS)[number];
 export type InvoiceAction = (typeof INVOICE_ACTIONS)[number];
