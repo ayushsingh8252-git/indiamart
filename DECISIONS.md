@@ -32,6 +32,17 @@ Where the spec was unclear, outdated or in conflict, this is what we do instead.
 | 9 | When to call | 4 hours after the first follow-up with no reply. The spec gives three timings; Section 1 wins |
 | 12 | Landing page | "17 of 40" is shown as an example. "Works with" is plain text, with no logos until permission is given |
 
+## Phase 5
+
+- **Reminder texts (chosen by the owner):** "still open" on days 1 and 3, "will be closed soon" on day 7. Days count from when the first reply was sent.
+- **No first reply, no reminders.** If the first reply could not be sent, reminders would make no sense to the buyer.
+- **At least 12 hours between messages to one lead,** so reminders do not pile up after an outage.
+- **Who triggers an alert:** the first answer from any lead, as Section 1 says ("notify the seller"). Hot leads get the 🔥 text from Section 5.4. Later messages in the same chat and STOP do not alert.
+- **10 alerts a day per seller:** the last 3 are kept for hot leads. Days follow Indian time.
+- **Alert channels:** WhatsApp from LeadLocker's own number, then email. SMS through MSG91 is not built, because it needs its own DLT template approval.
+- **Expired WhatsApp access:** messages wait for up to 24 hours, and the seller is alerted once a day. When they connect again, waiting first replies go out at once.
+- **The link in alerts** opens the dashboard. It will open the lead itself once that page exists (Phase 6).
+
 ## Phase 4
 
 - **The model's answer is checked, not trusted.** If the reason has a number or a known place the buyer did not mention, the lead becomes Warm with "needs manual review". A made-up place that is not on our list of cities and states could still get through.

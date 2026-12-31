@@ -1,0 +1,172 @@
+"""Tells the seller, on their own phone, that something needs them now.
+
+Sent from LeadLocker's WhatsApp number; by email if that is not possible.
+"""
+
+import logging
+from datetime import datetime, timedelta
+from typing import NamedTuple
+from uuid import UUID
+
+from arq.connections import ArqRedis
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from app.email import EmailSender
+from app.models import Event, Lead, Seller
+from app.services.guards import IST, add_usage, price, this_month
+from app.services.templates import LANGUAGE, fill, meta_name, one_line
+from app.services.whatsapp import Account, WhatsApp, WhatsAppError
+
+log = logging.getLogger("arq.worker")
+
+DAILY_LIMIT = 10
+KEPT_FOR_HOT = 3  # so that a busy morning of warm leads cannot use up a hot lead's alert
+CLAIM_SECONDS = 60
+
+# Approved once, for LeadLocker's own number. See app/setup_platform.py
+_REPLY = (
+    "lead replied: {{1}}, about {{2}}, from {{3}}. "
+    "Call now: {{4}}. See all your leads at {{5}} on LeadLocker."
+)
+SELLER_TEMPLATES = {
+    "seller_hot_reply": f"🔥 HOT {_REPLY}",
+    "seller_reply": f"A {_REPLY}",
+    "seller_whatsapp_expired": (
+        "LeadLocker cannot send your WhatsApp messages, because your WhatsApp access has expired. "
+        "Your leads are waiting. Please connect again at {{1}} today."
+    ),
+}
+SELLER_EXAMPLES = {
+    "seller_hot_reply": [
+        "Prabhat",
+        "Caustic Soda",
+        "Noida",
+        "+919812345678",
+        "https://example.com",
+    ],
+    "seller_reply": ["Prabhat", "Caustic Soda", "Noida", "+919812345678", "https://example.com"],
+    "seller_whatsapp_expired": ["https://example.com"],
+}
+SUBJECTS = {
+    "seller_hot_reply": "HOT lead replied",
+    "seller_reply": "A lead replied",
+    "seller_whatsapp_expired": "Please connect WhatsApp again",
+}
+
+
+class Channels(NamedTuple):
+    sessionmaker: async_sessionmaker[AsyncSession]
+    redis: ArqRedis
+    whatsapp: WhatsApp
+    account: Account | None  # LeadLocker's own number
+    email: EmailSender
+    base_url: str
+
+
+async def _send(c: Channels, seller: Seller, name: str, values: list[str]) -> str | None:
+    """Returns the channel that worked."""
+    if c.account:
+        try:
+            await c.whatsapp.send_template(
+                c.account, seller.phone, meta_name(name), LANGUAGE, values
+            )
+            return "whatsapp"
+        except WhatsAppError as exc:
+            log.warning("Alert to seller %s failed on WhatsApp: %s", seller.id, exc)
+    sent = await c.email.send(seller.email, SUBJECTS[name], fill(SELLER_TEMPLATES[name], values))
+    return "email" if sent else None
+
+
+async def _alert(
+    c: Channels,
+    seller: Seller,
+    name: str,
+    values: list[str],
+    payload: dict,
+    lead_id: UUID | None,
+    limit: int,
+) -> None:
+    counter = f"alerts:{seller.id}:{datetime.now(IST).date()}"
+    async with c.redis.pipeline(transaction=True) as pipe:
+        count, _ = await pipe.incr(counter).expire(counter, 2 * 86400).execute()
+    channel, reason = None, None
+    if count > limit:
+        reason = "daily_limit"
+    else:
+        channel = await _send(c, seller, name, values)
+        if channel is None and c.account is None:
+            reason = "no_channel"
+    if channel is None:
+        await c.redis.decr(counter)
+        if reason is None:
+            log.error("Seller %s could not be alerted; trying again soon", seller.id)
+            return  # nothing recorded, so the regular check tries again
+    async with c.sessionmaker() as db:
+        payload = payload | {"channel": channel} | ({"reason": reason} if reason else {})
+        db.add(Event(seller_id=seller.id, lead_id=lead_id, type="seller_notified", payload=payload))
+        if channel == "whatsapp":
+            await add_usage(db, seller.id, "alert", this_month(), 1, price("UTILITY"))
+        await db.commit()
+
+
+def _notified(lead_id):
+    return select(Event.id).where(Event.lead_id == lead_id, Event.type == "seller_notified")
+
+
+async def alert_reply(c: Channels, lead_id: UUID) -> None:
+    """Once per lead, on the buyer's first answer."""
+    if not await c.redis.set(f"alerting:{lead_id}", 1, nx=True, ex=CLAIM_SECONDS):
+        return
+    async with c.sessionmaker() as db:
+        lead = await db.get(Lead, lead_id)
+        if lead is None or lead.first_reply_at is None or lead.status == "lost":
+            return
+        if await db.scalar(select(_notified(lead_id).exists())):
+            return
+        seller = await db.get(Seller, lead.seller_id)
+    hot = lead.tier == "hot"
+    values = [
+        one_line(lead.buyer_name, "a buyer"),
+        one_line(lead.product_asked, "your product"),
+        one_line(lead.buyer_city, "an unknown city"),
+        one_line(lead.buyer_phone, "see LeadLocker"),
+        f"{c.base_url}/dashboard",
+    ]
+    await _alert(
+        c,
+        seller,
+        "seller_hot_reply" if hot else "seller_reply",
+        values,
+        {"kind": "reply", "tier": lead.tier},
+        lead_id,
+        DAILY_LIMIT if hot else DAILY_LIMIT - KEPT_FOR_HOT,
+    )
+
+
+async def alert_whatsapp_expired(c: Channels, seller_id: UUID) -> None:
+    """Once a day while the problem lasts."""
+    if not await c.redis.set(f"alerting:expired:{seller_id}", 1, nx=True, ex=86400):
+        return
+    async with c.sessionmaker() as db:
+        seller = await db.get(Seller, seller_id)
+    if seller:
+        values = [f"{c.base_url}/onboarding/wa"]
+        payload = {"kind": "whatsapp_expired"}
+        await _alert(c, seller, "seller_whatsapp_expired", values, payload, None, DAILY_LIMIT)
+
+
+async def replies_without_alert(db: AsyncSession) -> list[UUID]:
+    """Alerts that were missed, for example because the queue was down."""
+    leads = await db.scalars(
+        select(Lead.id)
+        .where(
+            Lead.first_reply_at < func.now() - timedelta(seconds=20),
+            Lead.first_reply_at > func.now() - timedelta(hours=1),
+            Lead.status != "lost",
+            ~_notified(Lead.id).exists(),
+        )
+        .order_by(Lead.first_reply_at)
+        .limit(200)
+    )
+    return list(leads)

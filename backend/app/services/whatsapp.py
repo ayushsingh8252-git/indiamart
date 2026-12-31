@@ -189,3 +189,13 @@ def make_whatsapp(settings: Settings) -> WhatsApp:
     if settings.whatsapp_backend == "meta":
         return MetaWhatsApp(settings.meta_graph_version)
     return MockWhatsApp() if settings.whatsapp_backend == "mock" else DisabledWhatsApp()
+
+
+def platform_account(settings: Settings) -> Account | None:
+    """LeadLocker's own number, which writes to sellers."""
+    if settings.whatsapp_backend == "mock":
+        return Account("platform", "platform", "mock")
+    details = Account(
+        settings.platform_wa_phone_id, settings.platform_wa_waba_id, settings.platform_wa_token
+    )
+    return details if settings.whatsapp_backend == "meta" and all(details) else None

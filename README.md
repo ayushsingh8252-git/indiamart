@@ -2,7 +2,7 @@
 
 Helps IndiaMART sellers reply to every lead and chase every quote and payment on WhatsApp.
 
-**Status: Phase 4.** Each new lead gets a quality score (hot, warm or cold, with a reason) and a first WhatsApp reply. Any answer from the buyer cancels all scheduled follow-ups. Locally, WhatsApp is simulated.
+**Status: Phase 5.** Each new lead gets a quality score (hot, warm or cold, with a reason), a first WhatsApp reply, and reminders on days 1, 3 and 7. Any answer from the buyer cancels the reminders and alerts the seller. Locally, WhatsApp is simulated.
 
 ## Run it
 
@@ -67,6 +67,16 @@ Not tested against Meta yet. You need a Meta app, a verified business and a publ
 2. In the Meta app's WhatsApp webhook settings, enter `https://YOUR-DOMAIN/webhooks/whatsapp` and the same verify token.
 3. Subscribe to `messages`, `message_template_status_update` and `template_category_update`.
 4. Each seller's access token must come from this same Meta app. Otherwise buyer replies never arrive.
+
+### LeadLocker's own number
+
+Sellers are alerted from a WhatsApp number that belongs to LeadLocker, not to them. Fill in the three `PLATFORM_WA_` values in `.env`, restart, then ask Meta to approve the alert texts:
+
+```sh
+docker compose exec api python -m app.setup_platform
+```
+
+Run it again to see whether they are approved. Until then, alerts go by email, once an email provider is connected.
 
 ## Containers
 

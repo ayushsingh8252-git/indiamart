@@ -5,6 +5,7 @@ To change a text, raise VERSION, because an approved template keeps its old word
 """
 
 import logging
+import re
 from uuid import UUID
 
 from sqlalchemy import func, select
@@ -72,10 +73,12 @@ def template_values(lead: Lead, seller: Seller) -> list[str]:
 
 
 def render(name: str, values: list[str]) -> str:
-    text = TEMPLATES[name]
-    for i, value in enumerate(values, 1):
-        text = text.replace(f"{{{{{i}}}}}", value)
-    return text
+    return fill(TEMPLATES[name], values)
+
+
+def fill(text: str, values: list[str]) -> str:
+    # One pass, so that a value containing "{{2}}" stays as it is
+    return re.sub(r"\{\{(\d+)\}\}", lambda m: values[int(m[1]) - 1], text)
 
 
 def account_for(seller: Seller) -> Account | None:

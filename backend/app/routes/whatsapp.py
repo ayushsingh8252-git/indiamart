@@ -6,11 +6,11 @@ import logging
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import PlainTextResponse
 from redis.exceptions import RedisError
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.exc import IntegrityError
 
 from app.deps import Config, CurrentSeller, Db, Queue, limit_attempts
-from app.models import UsageMonthly, WaTemplate
+from app.models import Followup, UsageMonthly, WaTemplate
 from app.routes.seller import finish_step
 from app.schemas import WhatsAppAccountIn, indian_mobile
 from app.security import encrypt
@@ -39,7 +39,7 @@ async def confirm_address(request: Request, config: Config) -> PlainTextResponse
 
 
 @router.post("/webhooks/whatsapp")
-async def receive(request: Request, config: Config) -> dict[str, str]:
+async def receive(request: Request, config: Config, redis: Queue) -> dict[str, str]:
     """Handled before answering: if anything fails, Meta gets an error and sends it again."""
     if not config.app_secret:
         raise HTTPException(503, "not_set_up")
@@ -57,7 +57,11 @@ async def receive(request: Request, config: Config) -> dict[str, str]:
     except (ValueError, RecursionError):
         log.warning("Signed WhatsApp webhook was not JSON")
         return {"status": "ignored"}
-    await handle_webhook(request.app.state.sessionmaker, data)
+    for lead_id in await handle_webhook(request.app.state.sessionmaker, data):
+        try:
+            await redis.enqueue_job("alert_seller_of_reply", str(lead_id))
+        except (RedisError, OSError):
+            log.warning("Alert not queued; the regular check will send it")
     return {"status": "ok"}
 
 
@@ -86,8 +90,19 @@ async def connect_whatsapp(
     except IntegrityError:
         raise HTTPException(409, "wa_taken") from None
     await db.execute(delete(WaTemplate).where(WaTemplate.seller_id == seller_id))
+    # Messages that waited for this can go out now
+    await db.execute(
+        update(Followup)
+        .where(
+            Followup.seller_id == seller_id,
+            Followup.status == "scheduled",
+            Followup.kind == "first_reply",
+        )
+        .values(due_at=func.now())
+    )
     await db.commit()
     try:
+        await redis.delete(f"alerting:expired:{seller_id}")
         await redis.enqueue_job("sync_seller_templates", str(seller_id))
     except (RedisError, OSError):
         log.warning("Template set-up not queued; the regular check will do it")

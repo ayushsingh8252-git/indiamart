@@ -20,7 +20,7 @@ from app.services.scoring import Enquiry, build_prompt, by_rules, check, finish,
 from app.worker import queue_unscored_leads
 from tests.conftest import SIGNUP
 from tests.test_intake import change, rows
-from tests.test_whatsapp import connected, ctx, receive_lead, run_jobs, wa  # noqa: F401
+from tests.test_whatsapp import connected, ctx, receive_lead, run_jobs, wa
 
 GOOD = {
     "score": 82,
@@ -356,7 +356,7 @@ async def the_lead():
     return lead
 
 
-async def test_lead_is_scored_before_the_first_reply(connected, wa, ctx):  # noqa: F811
+async def test_lead_is_scored_before_the_first_reply(connected, wa, ctx):
     ctx["llm"] = llm("groq", groq=reply(GOOD))
     await receive_lead(connected, ctx)
     lead = await the_lead()
@@ -369,7 +369,7 @@ async def test_lead_is_scored_before_the_first_reply(connected, wa, ctx):  # noq
     assert len(wa.sent) == 1
 
 
-async def test_scored_in_under_3_seconds_when_every_provider_hangs(connected, wa, ctx):  # noqa: F811
+async def test_scored_in_under_3_seconds_when_every_provider_hangs(connected, wa, ctx):
     real = make_llm(Settings(groq_api_key="a", gemini_api_key="b"))
     ctx["llm"] = Llm(real.providers, Decimal(95), None, httpx.MockTransport(slow))
     started = time.monotonic()
@@ -380,14 +380,14 @@ async def test_scored_in_under_3_seconds_when_every_provider_hangs(connected, wa
     assert len(wa.sent) == 1
 
 
-async def test_spam_gets_no_message(connected, wa, ctx):  # noqa: F811
+async def test_spam_gets_no_message(connected, wa, ctx):
     await receive_lead(connected, ctx, QUERY_MESSAGE="Business loan at low interest")
     lead = await the_lead()
     assert (lead.tier, lead.status) == ("spam", "spam")
     assert wa.sent == await rows(Followup) == []
 
 
-async def test_budget_cap(connected, wa, ctx):  # noqa: F811
+async def test_budget_cap(connected, wa, ctx):
     async with app.state.sessionmaker() as db:
         seller_id = await db.scalar(select(Seller.id))
         month = this_month()
@@ -408,7 +408,7 @@ async def test_budget_cap(connected, wa, ctx):  # noqa: F811
     assert len(wa.sent) == 3
 
 
-async def test_last_months_spending_does_not_count(connected, ctx):  # noqa: F811
+async def test_last_months_spending_does_not_count(connected, ctx):
     async with app.state.sessionmaker() as db:
         seller_id = await db.scalar(select(Seller.id))
         last = (this_month() - timedelta(days=1)).replace(day=1)
@@ -420,7 +420,7 @@ async def test_last_months_spending_does_not_count(connected, ctx):  # noqa: F81
 
 
 @pytest.mark.parametrize(("days_ago", "repeat"), [(89, True), (91, False)])
-async def test_repeat_buyer(connected, ctx, days_ago, repeat):  # noqa: F811
+async def test_repeat_buyer(connected, ctx, days_ago, repeat):
     await receive_lead(connected, ctx)
     first = await the_lead()
     assert first.is_repeat is False
@@ -431,14 +431,14 @@ async def test_repeat_buyer(connected, ctx, days_ago, repeat):  # noqa: F811
     assert second.score == first.score + (5 if repeat else 0)
 
 
-async def test_buyer_of_another_seller_is_not_a_repeat(connected, ctx):  # noqa: F811
+async def test_buyer_of_another_seller_is_not_a_repeat(connected, ctx):
     await receive_lead(connected, ctx)
     await connected.post("/auth/signup", json=SIGNUP | {"email": "b@example.com"})
     await receive_lead(connected, ctx)
     assert [lead.is_repeat for lead in await rows(Lead)] == [False, False]
 
 
-async def test_interrupted_scoring_is_picked_up_once(connected, wa, ctx):  # noqa: F811
+async def test_interrupted_scoring_is_picked_up_once(connected, wa, ctx):
     async with app.state.sessionmaker() as db:
         seller_id = await db.scalar(select(Seller.id))
         lead = Lead(seller_id=seller_id, im_lead_id="1", buyer_phone="+919999999999")

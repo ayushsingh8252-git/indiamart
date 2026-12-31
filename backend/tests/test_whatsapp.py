@@ -26,6 +26,7 @@ from app.services.llm import Llm
 from app.services.templates import EXAMPLE, TEMPLATES, example_for, one_line, render
 from app.services.whatsapp import Account, MetaWhatsApp, MockWhatsApp, WhatsAppError
 from app.worker import (
+    alert_seller_of_reply,
     process_lead,
     queue_due_followups,
     score_and_reply,
@@ -45,14 +46,33 @@ class FakeWhatsApp(MockWhatsApp):
         self.sent = []
         self.error = None
         self.during_send = None
+        self.alerts = []
+        self.alert_error = None
 
     async def send_template(self, account, to, name, language, values):
+        if account.phone_id == "platform":
+            return await self.alert(to, name, values)
         self.sent.append((account, to, name, values))
         if self.during_send:
             await self.during_send()
         if self.error:
             raise self.error
         return f"wamid.{len(self.sent)}"
+
+    async def alert(self, to, name, values):
+        if self.alert_error:
+            raise self.alert_error
+        self.alerts.append((to, name, values))
+        return f"alert.{len(self.alerts)}"
+
+
+class Outbox(list):
+    works = True
+
+    async def send(self, to, subject, body):
+        if self.works:
+            self.append((to, subject, body))
+        return self.works
 
 
 @pytest.fixture
@@ -68,6 +88,7 @@ def ctx(wa):
         "whatsapp": wa,
         "redis": app.state.redis,
         "llm": Llm([], Decimal(95)),
+        "email": Outbox(),
     }
 
 
@@ -76,6 +97,7 @@ async def run_jobs(ctx):
         "process_lead": process_lead,
         "score_and_reply": score_and_reply,
         "send_followup": send_followup,
+        "alert_seller_of_reply": alert_seller_of_reply,
         "sync_seller_templates": sync_seller_templates,
     }
     for job in await app.state.redis.queued_jobs():
@@ -109,7 +131,11 @@ async def reply(client, text="Yes", id="wamid.in1", phone_id="111111", **changes
     assert r.status_code == 200, r.text
 
 
-async def schedule(kind="chase_d1", lead=None):
+async def first_replies():
+    return [f for f in await rows(Followup) if f.kind == "first_reply"]
+
+
+async def schedule(kind="quote_d2", lead=None):
     lead = lead or (await rows(Lead))[0]
     async with app.state.sessionmaker() as db:
         due = func.now() + timedelta(days=1)
@@ -146,7 +172,7 @@ async def test_lead_gets_a_reply_and_buyer_answer_cancels_everything(connected, 
     assert (message.direction, message.wa_message_id) == ("out", "wamid.1")
     assert "enquiry about Caustic Soda Flakes" in message.body
 
-    for kind in ("chase_d1", "chase_d3", "chase_d7", "quote_d2", "pay_7d"):
+    for kind in ("quote_d2", "pay_7d"):
         await schedule(kind)
     await reply(connected, "Yes, need 500 kg")
 
@@ -161,7 +187,8 @@ async def test_lead_gets_a_reply_and_buyer_answer_cancels_everything(connected, 
     await due_now(ctx)
     assert len(wa.sent) == 1
     assert await event_types() == [
-        "lead_received", "scored", "followup_scheduled", "wa_sent", "wa_received",
+        "lead_received", "scored", "followup_scheduled", "wa_sent",
+        *["followup_scheduled"] * 3, "wa_received", "seller_notified",
     ]  # fmt: skip
     log = json.dumps([e.payload for e in await rows(Event)])
     assert "999999" not in log and "500 kg" not in log
@@ -194,7 +221,7 @@ async def test_reply_while_sending_does_not_block_or_get_lost(connected, wa, ctx
     await asyncio.wait_for(receive_lead(connected, ctx), 5)
     [lead] = await rows(Lead)
     assert lead.status == "replied" and lead.first_reply_at
-    [followup] = await rows(Followup)
+    [followup] = await first_replies()
     assert followup.status == "sent"
 
 
@@ -202,7 +229,7 @@ async def test_reply_during_a_failed_send_prevents_the_retry(connected, wa, ctx)
     wa.during_send = lambda: reply(connected)
     wa.error = WhatsAppError(130429, retry=True)
     await receive_lead(connected, ctx)
-    [followup] = await rows(Followup)
+    [followup] = await first_replies()
     assert followup.status == "failed"
 
 
@@ -346,7 +373,7 @@ async def test_guard_prevents_sending(connected, wa, ctx, prepare, reason):
         await db.commit()
     await due_now(ctx)
     assert wa.sent == []
-    [followup] = await rows(Followup)
+    [followup] = await first_replies()
     assert (followup.status, followup.cancelled_reason) == ("cancelled", reason)
     assert (await rows(Lead))[0].first_contacted_at is None
     expected = "budget_hit" if reason == "budget_hit" else "followup_cancelled"
@@ -362,7 +389,7 @@ async def test_catalogue_view_is_saved_but_not_messaged(connected, wa, ctx):
 async def test_waits_for_template_approval_then_sends(connected, wa, ctx):
     await change(WaTemplate, status="PENDING")
     await receive_lead(connected, ctx)
-    [followup] = await rows(Followup)
+    [followup] = await first_replies()
     assert (followup.status, wa.sent) == ("scheduled", [])
     template = next(t for t in await rows(WaTemplate) if t.name == "first_reply")
     value = {"message_template_id": template.meta_id, "event": "APPROVED"}
@@ -376,7 +403,7 @@ async def test_gives_up_on_approval_after_a_day(connected, wa, ctx):
     await receive_lead(connected, ctx)
     await change(Followup, created_at=func.now() - timedelta(hours=25))
     await due_now(ctx)
-    [followup] = await rows(Followup)
+    [followup] = await first_replies()
     assert (followup.status, followup.cancelled_reason) == ("cancelled", "template_not_approved")
 
 
@@ -397,13 +424,13 @@ async def test_hourly_limit_holds_when_sending_in_parallel(connected, wa, ctx, m
         await db.commit()
     await asyncio.gather(*(send_followup(ctx, str(f.id)) for f in await rows(Followup)))
     assert len(wa.sent) == 3
-    waiting = [f for f in await rows(Followup) if f.status == "scheduled"]
+    waiting = [f for f in await first_replies() if f.status == "scheduled"]
     assert len(waiting) == 5  # they go out later
 
 
 async def test_same_message_is_never_sent_twice(connected, wa, ctx):
     await receive_lead(connected, ctx)
-    [followup] = await rows(Followup)
+    [followup] = await first_replies()
     await change(Followup, status="scheduled", sent_at=None)
     await asyncio.gather(*(send_followup(ctx, str(followup.id)) for _ in range(5)))
     assert len(wa.sent) == 2  # the first one, and one of the five
@@ -414,7 +441,7 @@ async def test_crash_while_sending_is_not_repeated(connected, wa, ctx):
     await change(Followup, status="sending", sent_at=func.now() - timedelta(minutes=11))
     await queue_due_followups(ctx)
     await run_jobs(ctx)
-    [followup] = await rows(Followup)
+    [followup] = await first_replies()
     assert (followup.status, followup.cancelled_reason) == ("failed", "interrupted")
     assert len(wa.sent) == 1
 
@@ -442,7 +469,7 @@ async def test_rejected_send_costs_nothing_and_leaves_lead_untouched(connected, 
     await receive_lead(connected, ctx)
     [usage] = await rows(UsageMonthly)
     assert (usage.units, usage.cost_rupees) == (0, 0)
-    [followup] = await rows(Followup)
+    [followup] = await first_replies()
     assert (followup.status, followup.cancelled_reason) == ("failed", "meta_132001")
     [lead] = await rows(Lead)
     assert (lead.status, lead.first_contacted_at) == ("scored", None)
@@ -451,10 +478,10 @@ async def test_rejected_send_costs_nothing_and_leaves_lead_untouched(connected, 
 async def test_busy_whatsapp_is_retried(connected, wa, ctx):
     wa.error = WhatsAppError(130429, retry=True)
     await receive_lead(connected, ctx)
-    assert (await rows(Followup))[0].status == "scheduled"
+    assert (await first_replies())[0].status == "scheduled"
     wa.error = None
     await due_now(ctx)
-    assert (await rows(Followup))[0].status == "sent"
+    assert (await first_replies())[0].status == "sent"
     assert (await rows(UsageMonthly))[0].units == 1
 
 
@@ -471,7 +498,7 @@ async def test_undelivered_message_makes_the_lead_untouched_again(connected, ctx
     assert (lead.status, lead.first_contacted_at) == ("scored", None)
     assert {f.kind: f.cancelled_reason for f in await rows(Followup)} == {
         "first_reply": "meta_131026",
-        "chase_d1": "undeliverable",
+        **dict.fromkeys(("chase_d1", "chase_d3", "chase_d7", "quote_d2"), "undeliverable"),
     }
     assert (await event_types()).count("wa_failed") == 1
 

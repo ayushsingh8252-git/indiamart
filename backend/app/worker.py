@@ -13,12 +13,18 @@ from app.email import make_email_sender
 from app.intake import process_payload
 from app.models import AuthToken, Followup, Lead, Seller, WaTemplate, WebhookInbox
 from app.security import sha256
+from app.services.alerts import (
+    Channels,
+    alert_reply,
+    alert_whatsapp_expired,
+    replies_without_alert,
+)
 from app.services.guards import IST
 from app.services.lead_scoring import score_lead
 from app.services.llm import make_llm
 from app.services.outbound import deliver
 from app.services.templates import TEMPLATES, sync_templates
-from app.services.whatsapp import make_whatsapp
+from app.services.whatsapp import make_whatsapp, platform_account
 
 log = logging.getLogger("arq.worker")
 LINK_LIFETIME = timedelta(minutes=15)
@@ -86,7 +92,32 @@ async def queue_unscored_leads(ctx: dict) -> None:
 
 
 async def send_followup(ctx: dict, followup_id: str) -> None:
-    await deliver(ctx["sessionmaker"], ctx["whatsapp"], UUID(followup_id))
+    expired = await deliver(ctx["sessionmaker"], ctx["whatsapp"], UUID(followup_id))
+    if expired:
+        await alert_whatsapp_expired(channels(ctx), expired)
+
+
+def channels(ctx: dict) -> Channels:
+    settings = get_settings()
+    return Channels(
+        ctx["sessionmaker"],
+        ctx["redis"],
+        ctx["whatsapp"],
+        platform_account(settings),
+        ctx["email"],
+        settings.public_base_url.rstrip("/"),
+    )
+
+
+async def alert_seller_of_reply(ctx: dict, lead_id: str) -> None:
+    await alert_reply(channels(ctx), UUID(lead_id))
+
+
+async def queue_missed_alerts(ctx: dict) -> None:
+    async with ctx["sessionmaker"]() as db:
+        ids = await replies_without_alert(db)
+    for lead_id in ids:
+        await ctx["redis"].enqueue_job("alert_seller_of_reply", str(lead_id))
 
 
 async def queue_due_followups(ctx: dict) -> None:
@@ -210,12 +241,14 @@ class WorkerSettings:
         process_lead,
         score_and_reply,
         send_followup,
+        alert_seller_of_reply,
         sync_seller_templates,
     ]
     cron_jobs = [
         cron(process_missed_leads, second=0),
         cron(queue_unscored_leads, second=15),
         cron(queue_due_followups, second=30),
+        cron(queue_missed_alerts, second=45),
         cron(sync_waiting_templates, minute={5, 15, 25, 35, 45, 55}),
         cron(warn_silent_feeds, hour=9, minute=0),
         cron(delete_old_raw_leads, hour=3, minute=0),

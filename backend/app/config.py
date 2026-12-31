@@ -25,6 +25,10 @@ class Settings(BaseSettings):
     whatsapp_backend: Literal["disabled", "mock", "meta"] = "disabled"
     meta_app_secret: str = ""
     meta_verify_token: str = ""
+    # LeadLocker's own WhatsApp number, which alerts sellers. Without it, alerts go by email
+    platform_wa_phone_id: str = ""
+    platform_wa_waba_id: str = ""
+    platform_wa_token: str = ""
     meta_graph_version: str = Field(default="v26.0", pattern=r"^v\d+\.\d+$")
 
     # Lead scoring. Without keys, leads are scored by simple rules

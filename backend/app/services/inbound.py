@@ -52,10 +52,11 @@ async def cancel_followups(db: AsyncSession, lead_ids: list[UUID], reason: str) 
     return result.rowcount
 
 
-async def handle_reply(db: AsyncSession, seller_id: UUID, message: Json) -> None:
+async def handle_reply(db: AsyncSession, seller_id: UUID, message: Json) -> UUID | None:
+    """Returns the lead if this is its first answer, so that the seller can be told."""
     message_id, context = message.get("id"), message.get("context")
     if not isinstance(message_id, str) or message.get("type") == "system":
-        return  # "system" is a notice from WhatsApp, not something the buyer wrote
+        return None  # "system" is a notice from WhatsApp, not something the buyer wrote
     quoted_id = context.get("id") if isinstance(context, dict) else None
     quoted_lead = None
     if isinstance(quoted_id, str):
@@ -69,7 +70,7 @@ async def handle_reply(db: AsyncSession, seller_id: UUID, message: Json) -> None
     phone = f"+{sender}" if isinstance(sender, str) and sender.isdigit() else None
     phone = phone or (quoted_lead.buyer_phone if quoted_lead else None)
     if phone is None:
-        return
+        return None
 
     text = text_of(message)
     stop = is_stop(text)
@@ -96,7 +97,7 @@ async def handle_reply(db: AsyncSession, seller_id: UUID, message: Json) -> None
         )
     ).all()
     if not leads:
-        return  # someone writing to the seller's number who is not a lead
+        return None  # someone writing to the seller's number who is not a lead
 
     def relevance(lead: Lead) -> tuple:
         quoted = quoted_lead is not None and lead.id == quoted_lead.id
@@ -117,8 +118,9 @@ async def handle_reply(db: AsyncSession, seller_id: UUID, message: Json) -> None
         .returning(Message.id)
     )
     if is_new is None:
-        return
+        return None
     cancelled = await cancel_followups(db, [each.id for each in leads], "buyer_replied")
+    first_answer = lead.first_reply_at is None
     lead.first_reply_at = lead.first_reply_at or func.now()
     if stop:
         lead.status = "lost" if lead.status != "won" else "won"
@@ -126,6 +128,7 @@ async def handle_reply(db: AsyncSession, seller_id: UUID, message: Json) -> None
         lead.status = "replied"
     payload = {"type": message.get("type"), "stop": stop, "followups_cancelled": cancelled}
     db.add(Event(seller_id=seller_id, lead_id=lead.id, type="wa_received", payload=payload))
+    return lead.id if first_answer and not stop else None
 
 
 async def handle_failure(db: AsyncSession, seller_id: UUID, status: Json) -> None:
@@ -178,8 +181,12 @@ async def handle_template(db: AsyncSession, field: str, value: Json) -> None:
         )
 
 
-async def handle_webhook(sessionmaker: async_sessionmaker[AsyncSession], data: Any) -> None:
-    """Commits after each item, so one retry does not have to redo everything."""
+async def handle_webhook(sessionmaker: async_sessionmaker[AsyncSession], data: Any) -> list[UUID]:
+    """Commits after each item, so one retry does not have to redo everything.
+
+    Returns the leads that answered for the first time.
+    """
+    answered: list[UUID] = []
     entries = dicts(data.get("entry")) if isinstance(data, dict) else []
     for change in (c for entry in entries for c in dicts(entry.get("changes"))):
         field, value = change.get("field"), change.get("value")
@@ -195,8 +202,11 @@ async def handle_webhook(sessionmaker: async_sessionmaker[AsyncSession], data: A
                 if seller_id is None:
                     continue
                 for message in dicts(value.get("messages")):
-                    await handle_reply(db, seller_id, message)
+                    lead_id = await handle_reply(db, seller_id, message)
                     await db.commit()
+                    if lead_id:
+                        answered.append(lead_id)
                 for status in dicts(value.get("statuses")):
                     await handle_failure(db, seller_id, status)
                     await db.commit()
+    return answered

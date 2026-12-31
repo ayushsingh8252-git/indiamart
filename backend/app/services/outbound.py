@@ -4,10 +4,11 @@ Three steps, so that a crash can lose a message but never send it twice:
 claim it (guards run here, under locks), call WhatsApp, record the result.
 """
 
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.models import Event, Followup, Lead, Message, Seller, WaTemplate
@@ -16,8 +17,15 @@ from app.services.catalogue import find_price
 from app.services.templates import account_for, meta_name, render, template_values
 from app.services.whatsapp import WhatsApp, WhatsAppError
 
-TEMPLATE_FOR_KIND = {"first_reply": "first_reply"}
+TEMPLATE_FOR_KIND = {
+    "first_reply": "first_reply",
+    "chase_d1": "followup_1",
+    "chase_d3": "followup_1",
+    "chase_d7": "followup_2",
+}
 RETRY_IN = timedelta(minutes=5)
+TOKEN_EXPIRED = 190
+RETRY_AFTER_EXPIRY = timedelta(minutes=30)
 RETRY_FOR = timedelta(hours=24)
 
 
@@ -26,9 +34,38 @@ async def lock_lead(db: AsyncSession, lead_id: UUID) -> Lead | None:
     return await db.scalar(select(Lead).where(Lead.id == lead_id).with_for_update(key_share=True))
 
 
+async def schedule_chases(db: AsyncSession, lead: Lead, first_reply: Followup) -> None:
+    """Three reminders, unless the buyer answered while the first reply was going out."""
+    answered = (
+        select(Message.id)
+        .join(Lead, Lead.id == Message.lead_id)
+        .where(
+            Lead.seller_id == lead.seller_id,
+            Lead.buyer_phone == lead.buyer_phone,
+            Message.direction == "in",
+            Message.sent_at >= first_reply.sent_at,
+        )
+    )
+    if lead.first_reply_at or await db.scalar(select(answered.exists())):
+        return
+    ids = {"seller_id": lead.seller_id, "lead_id": lead.id}
+    for kind, delay in guards.CHASES.items():
+        added = await db.scalar(
+            insert(Followup)
+            .values(**ids, kind=kind, due_at=func.now() + delay)
+            .on_conflict_do_nothing(
+                index_elements=["lead_id", "kind"], index_where=text("status = 'scheduled'")
+            )
+            .returning(Followup.id)
+        )
+        if added:
+            db.add(Event(**ids, type="followup_scheduled", payload={"kind": kind}))
+
+
 async def deliver(
     sessionmaker: async_sessionmaker[AsyncSession], whatsapp: WhatsApp, followup_id: UUID
-) -> None:
+) -> UUID | None:
+    """Returns the seller's id if their WhatsApp access has expired."""
     async with sessionmaker() as db:
         lead_id = await db.scalar(
             select(Followup.lead_id).where(
@@ -37,7 +74,7 @@ async def deliver(
         )
         lead = await lock_lead(db, lead_id) if lead_id else None
         if lead is None:
-            return
+            return None
         # Read again now that the lead is locked: a reply may just have cancelled it
         followup = await db.scalar(
             select(Followup)
@@ -49,7 +86,7 @@ async def deliver(
             .with_for_update()
         )
         if followup is None:
-            return
+            return None
         seller = await db.scalar(
             select(Seller).where(Seller.id == lead.seller_id).with_for_update(key_share=True)
         )
@@ -78,7 +115,7 @@ async def deliver(
                 payload = {"kind": followup.kind, "reason": block.reason}
                 db.add(Event(**ids, type=kind, payload=payload))
             await db.commit()
-            return
+            return None
 
         month, cost = guards.this_month(), guards.price(template.category)
         await guards.add_usage(db, seller.id, "whatsapp", month, 1, cost)
@@ -96,15 +133,16 @@ async def deliver(
     async with sessionmaker() as db:
         lead = await lock_lead(db, lead.id)
         if lead is None:  # deleted meanwhile
-            return
+            return None
         followup = await db.get(Followup, followup_id)
         if error:
             await guards.add_usage(db, seller.id, "whatsapp", month, -1, -cost)
-            age = datetime.now(UTC) - followup.created_at
-            if error.retry and age < RETRY_FOR and lead.first_reply_at is None:
+            expired = error.code == TOKEN_EXPIRED
+            may_retry = error.retry or expired  # wait for the seller to connect again
+            if may_retry and guards.waited(followup) < RETRY_FOR and lead.first_reply_at is None:
                 followup.status = "scheduled"
                 followup.sent_at = None
-                followup.due_at = func.now() + RETRY_IN
+                followup.due_at = func.now() + (RETRY_AFTER_EXPIRY if expired else RETRY_IN)
             else:
                 followup.status = "failed"
                 followup.cancelled_reason = f"meta_{error.code or 'no_answer'}"
@@ -127,4 +165,7 @@ async def deliver(
                 lead.status = "first_sent"
             payload = {"kind": followup.kind, "category": category}
             db.add(Event(**ids, type="wa_sent", payload=payload))
+            if followup.kind == "first_reply":
+                await schedule_chases(db, lead, followup)
         await db.commit()
+    return ids["seller_id"] if error and error.code == TOKEN_EXPIRED else None

@@ -14,6 +14,7 @@ from app.models import (
     DndSuppression,
     Followup,
     Lead,
+    Message,
     Seller,
     SellerSettings,
     UsageMonthly,
@@ -29,6 +30,15 @@ TEMPLATE_WAIT = timedelta(hours=24)
 PRICES = {"UTILITY": Decimal("0.115"), "MARKETING": Decimal("0.8631")}
 
 
+# When each reminder is due, counted from the first reply
+CHASES = {
+    "chase_d1": timedelta(days=1),
+    "chase_d3": timedelta(days=3),
+    "chase_d7": timedelta(days=7),
+}
+CHASE_GAP = timedelta(hours=12)
+
+
 class Block(NamedTuple):
     reason: str
     retry_in: timedelta | None = None  # None means give up
@@ -36,6 +46,12 @@ class Block(NamedTuple):
 
 def price(category: str) -> Decimal:
     return PRICES.get(category, PRICES["MARKETING"])
+
+
+def waited(followup: Followup) -> timedelta:
+    """How long a message is overdue, however often it was put off."""
+    planned = followup.created_at + CHASES.get(followup.kind, timedelta())
+    return datetime.now(UTC) - planned
 
 
 def this_month() -> date:
@@ -75,9 +91,18 @@ async def check_whatsapp(
     if not connected:
         return Block("whatsapp_not_connected")
     if template is None or template.status != "APPROVED":
-        waited = datetime.now(UTC) - followup.created_at
-        retry = timedelta(minutes=15) if waited < TEMPLATE_WAIT else None
+        retry = timedelta(minutes=15) if waited(followup) < TEMPLATE_WAIT else None
         return Block("template_not_approved", retry)
+    if followup.kind in CHASES:
+        # After an outage several reminders can be due at once
+        recent = select(Message.id).where(
+            Message.lead_id == lead.id,
+            Message.direction == "out",
+            Message.channel == "whatsapp",
+            Message.sent_at > func.now() - CHASE_GAP,
+        )
+        if await db.scalar(select(recent.exists())):
+            return Block("too_soon", CHASE_GAP)
     sent = await db.scalar(
         select(func.count())
         .select_from(Followup)

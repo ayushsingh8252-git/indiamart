@@ -7,6 +7,7 @@ Not being built now.
 - **HTTPS in front of the containers:** not in the build order. IndiaMART and Meta both need a public HTTPS address before going live.
 - **Email provider:** not named in the spec. Login links and the daily "no leads" alert need one before going live.
 - **Email verification at sign-up:** not in the spec. Without it, someone can sign up with an address they do not own.
-- **Expired WhatsApp token:** sends fail and are logged, but the seller is not told. Suggested for Phase 5 with seller notifications.
+- **Quiet hours for WhatsApp:** a lead from 2 am gets its reminders at 2 am. The spec sets hours only for calls. Suggested: move reminders to 9:00-20:00.
+- **SMS alerts to sellers (MSG91):** need a DLT-approved template.
 - **Score reasons in Hindi:** they are stored as English text.
 - **Hindi and Gujarati messages to buyers:** templates are in English only. Each language needs its own approval from Meta.

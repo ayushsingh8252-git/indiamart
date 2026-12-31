@@ -19,7 +19,7 @@ export default async function SignupPage() {
           <Field label={t("field.company_name")}>
             <Input name="company_name" autoComplete="organization" maxLength={120} required />
           </Field>
-          <Field label={t("field.phone")}>
+          <Field label={t("field.phone")} hint={t("field.phone.hint")}>
             <Input name="phone" type="tel" autoComplete="tel" placeholder="98250 12345" required />
           </Field>
           <Field label={t("field.city")}>

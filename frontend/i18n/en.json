@@ -146,5 +146,6 @@
   "error.wa_token": "Please paste the full access token.",
   "error.wa_rejected": "WhatsApp did not accept these details. Please copy them again from Meta.",
   "error.wa_taken": "This WhatsApp number is already used by another account.",
-  "whatsapp.template.first_reply_price": "First reply with price"
+  "whatsapp.template.first_reply_price": "First reply with price",
+  "field.phone.hint": "We send alerts about your leads to this number on WhatsApp."
 }
