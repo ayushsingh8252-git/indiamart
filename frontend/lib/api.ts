@@ -74,3 +74,14 @@ export async function redirectIfLoggedIn() {
   const seller = await getSeller();
   if (seller) redirect(homeFor(seller));
 }
+
+export type WhatsApp = {
+  connected: boolean;
+  templates: { name: "first_reply" | "followup_1" | "followup_2"; status: string }[];
+};
+
+export const getWhatsApp = cache(async (): Promise<WhatsApp> => {
+  const response = await api("/whatsapp");
+  if (!response.ok) throw new Error(`GET /whatsapp returned ${response.status}`);
+  return response.json();
+});

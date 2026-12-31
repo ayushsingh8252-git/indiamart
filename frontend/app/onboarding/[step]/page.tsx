@@ -2,14 +2,15 @@ import { CirclePlay } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
-import { nextStep, saveCatalogue, saveWhatsApp } from "@/app/actions";
+import { connectWhatsApp, nextStep, saveCatalogue, saveWhatsApp } from "@/app/actions";
 import { ActionForm } from "@/components/action-form";
 import { ConnectionTest } from "@/components/connection-test";
 import { CopyField } from "@/components/copy-field";
 import { HelpLink } from "@/components/help-link";
 import { Card, Page } from "@/components/page";
 import { Field, Input, Textarea } from "@/components/ui/field";
-import { requireSeller, type Seller } from "@/lib/api";
+import { WhatsAppStatus } from "@/components/whatsapp-status";
+import { getWhatsApp, requireSeller, type Seller } from "@/lib/api";
 import { getTranslator } from "@/lib/i18n";
 import { STATES, STEPS, type Step } from "@/lib/options";
 
@@ -33,18 +34,49 @@ async function StepForm({ step, seller }: { step: Step; seller: Seller }) {
     );
   }
   if (step === "wa") {
+    const { connected } = await getWhatsApp();
     return (
-      <ActionForm action={saveWhatsApp} submit="onboarding.save">
-        <Field label={t("onboarding.wa.number")} hint={t("onboarding.wa.hint")}>
-          <Input
-            name="wa_number"
-            type="tel"
-            placeholder="98250 12345"
-            defaultValue={seller.wa_number ?? ""}
-            required
-          />
-        </Field>
-      </ActionForm>
+      <>
+        {connected ? (
+          <>
+            <WhatsAppStatus number={seller.wa_number} />
+            <ActionForm action={nextStep} submit="onboarding.continue">
+              <input type="hidden" name="step" value="wa" />
+            </ActionForm>
+          </>
+        ) : (
+          <ActionForm action={saveWhatsApp} submit="onboarding.save">
+            <Field label={t("onboarding.wa.number")} hint={t("onboarding.wa.hint")}>
+              <Input
+                name="wa_number"
+                type="tel"
+                placeholder="98250 12345"
+                defaultValue={seller.wa_number ?? ""}
+                required
+              />
+            </Field>
+          </ActionForm>
+        )}
+        <details className="rounded-lg border border-border px-4 py-1">
+          <summary className="min-h-11 cursor-pointer py-2.5 font-medium">
+            {t(connected ? "whatsapp.change" : "whatsapp.have_details")}
+          </summary>
+          <p className="mb-4 text-muted-foreground">{t("whatsapp.details_hint")}</p>
+          <div className="mb-4">
+            <ActionForm action={connectWhatsApp} submit="whatsapp.connect" variant="secondary">
+              <Field label={t("whatsapp.phone_id")}>
+                <Input name="wa_phone_id" inputMode="numeric" autoComplete="off" required />
+              </Field>
+              <Field label={t("whatsapp.account_id")}>
+                <Input name="wa_waba_id" inputMode="numeric" autoComplete="off" required />
+              </Field>
+              <Field label={t("whatsapp.token")}>
+                <Input name="wa_token" type="password" autoComplete="off" required />
+              </Field>
+            </ActionForm>
+          </div>
+        </details>
+      </>
     );
   }
   return (

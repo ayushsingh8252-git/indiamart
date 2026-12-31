@@ -1,23 +1,26 @@
 import logging
 import secrets
-from datetime import UTC, datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
 from arq import cron
 from arq.connections import RedisSettings
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, update
 
 from app.config import get_settings
 from app.db import make_engine, make_sessionmaker
 from app.email import make_email_sender
 from app.intake import process_payload
-from app.models import AuthToken, Lead, Seller, WebhookInbox
+from app.models import AuthToken, Followup, Lead, Seller, WaTemplate, WebhookInbox
 from app.security import sha256
+from app.services.guards import IST
+from app.services.outbound import deliver
+from app.services.templates import TEMPLATES, sync_templates
+from app.services.whatsapp import make_whatsapp
 
 log = logging.getLogger("arq.worker")
 LINK_LIFETIME = timedelta(minutes=15)
 RAW_LEAD_LIFETIME = timedelta(days=30)
-IST = timezone(timedelta(hours=5, minutes=30))
 
 
 async def ping(ctx: dict) -> str:
@@ -51,7 +54,58 @@ async def send_magic_link(ctx: dict, seller_id: str) -> None:
 
 async def process_lead(ctx: dict, inbox_id: str) -> None:
     async with ctx["sessionmaker"]() as db:
-        await process_payload(db, UUID(inbox_id))
+        followup_id = await process_payload(db, UUID(inbox_id))
+    if followup_id:
+        await send_followup(ctx, str(followup_id))
+
+
+async def send_followup(ctx: dict, followup_id: str) -> None:
+    await deliver(ctx["sessionmaker"], ctx["whatsapp"], UUID(followup_id))
+
+
+async def queue_due_followups(ctx: dict) -> None:
+    """Every scheduled message is sent from here, including ones that had to wait."""
+    async with ctx["sessionmaker"]() as db:
+        # A crash mid-send leaves "sending". It may have gone out, so do not send it again
+        await db.execute(
+            update(Followup)
+            .where(
+                Followup.status == "sending",
+                Followup.sent_at < func.now() - timedelta(minutes=10),
+            )
+            .values(status="failed", cancelled_reason="interrupted")
+        )
+        await db.commit()
+        due = await db.scalars(
+            select(Followup.id)
+            .where(Followup.status == "scheduled", Followup.due_at <= func.now())
+            .order_by(Followup.due_at)
+            .limit(500)
+        )
+        ids = due.all()
+    for followup_id in ids:
+        await ctx["redis"].enqueue_job("send_followup", str(followup_id))
+
+
+async def sync_seller_templates(ctx: dict, seller_id: str) -> None:
+    await sync_templates(ctx["sessionmaker"], ctx["whatsapp"], UUID(seller_id))
+
+
+async def sync_waiting_templates(ctx: dict) -> None:
+    """Meta tells us its decisions, but this catches any message that got lost."""
+    approved = (
+        select(func.count())
+        .select_from(WaTemplate)
+        .where(WaTemplate.seller_id == Seller.id, WaTemplate.status == "APPROVED")
+        .scalar_subquery()
+    )
+    async with ctx["sessionmaker"]() as db:
+        waiting = await db.scalars(
+            select(Seller.id).where(Seller.wa_phone_id.is_not(None), approved < len(TEMPLATES))
+        )
+        ids = waiting.all()
+    for seller_id in ids:
+        await ctx["redis"].enqueue_job("sync_seller_templates", str(seller_id))
 
 
 async def process_missed_leads(ctx: dict) -> None:
@@ -113,16 +167,20 @@ async def startup(ctx: dict) -> None:
     ctx["engine"] = make_engine(settings.database_url)
     ctx["sessionmaker"] = make_sessionmaker(ctx["engine"])
     ctx["email"] = make_email_sender(settings)
+    ctx["whatsapp"] = make_whatsapp(settings)
 
 
 async def shutdown(ctx: dict) -> None:
+    await ctx["whatsapp"].close()
     await ctx["engine"].dispose()
 
 
 class WorkerSettings:
-    functions = [ping, send_magic_link, process_lead]
+    functions = [ping, send_magic_link, process_lead, send_followup, sync_seller_templates]
     cron_jobs = [
         cron(process_missed_leads, second=0),
+        cron(queue_due_followups, second=30),
+        cron(sync_waiting_templates, minute={5, 15, 25, 35, 45, 55}),
         cron(warn_silent_feeds, hour=9, minute=0),
         cron(delete_old_raw_leads, hour=3, minute=0),
     ]

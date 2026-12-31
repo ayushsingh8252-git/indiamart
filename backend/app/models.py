@@ -31,6 +31,7 @@ On = Annotated[bool, mapped_column(server_default=text("true"))]
 
 class Seller(Base):
     __tablename__ = "sellers"
+    __table_args__ = (UniqueConstraint("wa_phone_id", name="uq_sellers_wa_phone_id"),)
 
     id: Mapped[Id]
     email: Mapped[Str] = mapped_column(unique=True)
@@ -42,7 +43,7 @@ class Seller(Base):
     category: Mapped[Str]
     plan: Mapped[Str] = mapped_column(server_default="trial")  # trial | starter | growth
     indiamart_webhook_secret: Mapped[Str] = mapped_column(unique=True)
-    wa_phone_id: Mapped[Str | None]
+    wa_phone_id: Mapped[Str | None]  # unique: it decides whose buyer is writing
     wa_token: Mapped[Str | None]  # encrypted
     wa_waba_id: Mapped[Str | None]  # encrypted
     wa_number: Mapped[Str | None]
@@ -74,6 +75,9 @@ class Lead(Base):
     buyer_phone: Mapped[Str | None]
     buyer_email: Mapped[Str | None]
     buyer_city: Mapped[Str | None]
+    buyer_state: Mapped[Str | None]
+    # W enquiry | B bought lead | P phone call | BIZ catalogue view | WA WhatsApp enquiry
+    query_type: Mapped[Str | None]
     requirement_text: Mapped[Str | None]
     product_asked: Mapped[Str | None]
     quantity_text: Mapped[Str | None]
@@ -111,6 +115,7 @@ class Message(Base):
 class Followup(Base):
     __tablename__ = "followups"
     __table_args__ = (
+        Index("ix_followups_seller_sent", "seller_id", "sent_at"),
         Index("ix_followups_due", "due_at", postgresql_where=text("status = 'scheduled'")),
         Index(
             "uq_followups_active",
@@ -126,9 +131,10 @@ class Followup(Base):
     seller_id: Mapped[SellerId]
     kind: Mapped[Str]
     due_at: Mapped[Time]
+    # scheduled | sending | sent | cancelled | failed
     status: Mapped[Str] = mapped_column(server_default="scheduled")
     sent_at: Mapped[Time | None]
-    cancelled_reason: Mapped[Str | None]  # buyer_replied | lead_spam | seller_paused
+    cancelled_reason: Mapped[Str | None]  # see services/guards.py
     created_at: Mapped[CreatedAt]
 
 
@@ -198,3 +204,28 @@ class Event(Base):
     type: Mapped[Str]
     payload: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default="{}")
     created_at: Mapped[CreatedAt]
+
+
+class WaTemplate(Base):
+    """What Meta decided about each of the seller's message templates."""
+
+    __tablename__ = "wa_templates"
+    __table_args__ = (Index("ix_wa_templates_meta_id", "meta_id"),)
+
+    seller_id: Mapped[SellerId] = mapped_column(primary_key=True)
+    name: Mapped[Str] = mapped_column(primary_key=True)
+    language: Mapped[Str]
+    meta_id: Mapped[Str]
+    status: Mapped[Str]
+    category: Mapped[Str]
+    updated_at: Mapped[CreatedAt]
+
+
+class DndSuppression(Base):
+    """People who must not be contacted. Any reason blocks calls; "whatsapp_stop" blocks both."""
+
+    __tablename__ = "dnd_suppression"
+
+    phone: Mapped[Str] = mapped_column(primary_key=True)
+    reason: Mapped[Str]
+    added_at: Mapped[CreatedAt]

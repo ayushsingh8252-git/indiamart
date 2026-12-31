@@ -9,12 +9,14 @@ from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import Event, Lead, WebhookInbox
+from app.models import Event, Followup, Lead, WebhookInbox
 from app.schemas import indian_mobile
+
+CATALOGUE_VIEW = "BIZ"
 
 
 class BadPayload(Exception):
@@ -61,21 +63,27 @@ def parse_lead(raw: str) -> tuple[dict[str, str | None], dict[str, str | None]]:
         "buyer_phone": normal_phone(first("SENDER_MOBILE", "SENDER_MOBILE_ALT")),
         "buyer_email": first("SENDER_EMAIL", "SENDER_EMAIL_ALT"),
         "buyer_city": first("SENDER_CITY"),
+        "buyer_state": first("SENDER_STATE"),
+        "query_type": first("QUERY_TYPE"),
         "requirement_text": first("QUERY_MESSAGE", "SUBJECT"),
         "product_asked": first("QUERY_PRODUCT_NAME", "QUERY_MCAT_NAME"),
     }
     return lead, {"query_type": first("QUERY_TYPE"), "query_time": first("QUERY_TIME")}
 
 
-async def process_payload(db: AsyncSession, inbox_id: UUID) -> None:
-    """Safe to run twice: the row is locked, and a finished row is skipped."""
+async def process_payload(db: AsyncSession, inbox_id: UUID) -> UUID | None:
+    """Returns the first reply to send now, if any.
+
+    Safe to run twice: the row is locked, and a finished row is skipped.
+    """
+    first_reply = None
     inbox = await db.scalar(
         select(WebhookInbox)
         .where(WebhookInbox.id == inbox_id, WebhookInbox.processed_at.is_(None))
         .with_for_update(skip_locked=True)
     )
     if inbox is None:
-        return
+        return None
     inbox.processed_at = datetime.now(UTC)
     try:
         lead, details = parse_lead(inbox.raw)
@@ -99,4 +107,18 @@ async def process_payload(db: AsyncSession, inbox_id: UUID) -> None:
                     payload=details,
                 )
             )
+            if lead["query_type"] == CATALOGUE_VIEW:
+                # They only looked at the catalogue, so "your enquiry" would be untrue
+                event, payload = "followup_skipped", {"reason": "catalogue_view"}
+            else:
+                first_reply = Followup(
+                    lead_id=lead_id,
+                    seller_id=inbox.seller_id,
+                    kind="first_reply",
+                    due_at=func.now(),
+                )
+                db.add(first_reply)
+                event, payload = "followup_scheduled", {"kind": "first_reply"}
+            db.add(Event(seller_id=inbox.seller_id, lead_id=lead_id, type=event, payload=payload))
     await db.commit()
+    return first_reply.id if first_reply else None

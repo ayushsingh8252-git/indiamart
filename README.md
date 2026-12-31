@@ -2,7 +2,7 @@
 
 Helps IndiaMART sellers reply to every lead and chase every quote and payment on WhatsApp.
 
-**Status: Phase 2.** Sellers can sign up, go through setup and receive IndiaMART leads. Nothing is sent to buyers yet.
+**Status: Phase 3.** Each new lead gets a first WhatsApp reply, and any answer from the buyer cancels all scheduled follow-ups. Locally, WhatsApp is simulated.
 
 ## Run it
 
@@ -40,6 +40,27 @@ curl -X POST "PASTE_THE_ADDRESS" -H "content-type: application/json" -d '{"CODE"
 
 In PowerShell, use Git Bash for this command. The same `UNIQUE_QUERY_ID` is only stored once.
 The real IndiaMART needs a public `https://` address, so it cannot reach your computer.
+
+## Try WhatsApp without a Meta account
+
+With `WHATSAPP_BACKEND=mock` (the local default) nothing is really sent.
+
+1. In the WhatsApp step, open "I have my WhatsApp details from Meta". Enter any digits for the two IDs and any 10+ letters for the token.
+2. Send a test lead as above. The reply is stored as if it had been sent.
+3. Pretend the buyer answered:
+
+   ```sh
+   docker compose exec api python -m app.dev_reply +919999999999 "Yes, need 500 kg"
+   ```
+
+## Use the real WhatsApp
+
+Not tested against Meta yet. You need a Meta app, a verified business and a public `https://` address.
+
+1. In `.env`, set `WHATSAPP_BACKEND=meta`, `META_APP_SECRET` and `META_VERIFY_TOKEN` (any random text).
+2. In the Meta app's WhatsApp webhook settings, enter `https://YOUR-DOMAIN/webhooks/whatsapp` and the same verify token.
+3. Subscribe to `messages`, `message_template_status_update` and `template_category_update`.
+4. Each seller's access token must come from this same Meta app. Otherwise buyer replies never arrive.
 
 ## Containers
 

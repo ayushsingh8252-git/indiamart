@@ -13,7 +13,8 @@ from sqlalchemy import text
 
 from app.config import get_settings
 from app.db import make_engine, make_sessionmaker
-from app.routes import auth, seller, webhooks
+from app.routes import auth, seller, webhooks, whatsapp
+from app.services.whatsapp import make_whatsapp
 
 log = logging.getLogger("uvicorn.error")
 CHECK_TIMEOUT_SECONDS = 2
@@ -40,7 +41,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.engine = make_engine(settings.database_url)
     app.state.sessionmaker = make_sessionmaker(app.state.engine)
     app.state.redis = ArqRedis(ConnectionPool.from_url(settings.redis_url))
+    app.state.whatsapp = make_whatsapp(settings)
     yield
+    await app.state.whatsapp.close()
     await app.state.redis.aclose(close_connection_pool=True)
     await app.state.engine.dispose()
 
@@ -49,6 +52,7 @@ app = FastAPI(title="LeadLocker API", lifespan=lifespan)
 app.include_router(auth.router)
 app.include_router(seller.router)
 app.include_router(webhooks.router)
+app.include_router(whatsapp.router)
 
 
 @app.exception_handler(RequestValidationError)

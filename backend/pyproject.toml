@@ -7,8 +7,10 @@ dependencies = [
   "argon2-cffi>=25,<26",
   "arq>=0.28,<0.29",
   "asyncpg>=0.32,<0.33",
+  "cryptography>=45",
   "email-validator>=2.2,<3",
   "fastapi>=0.170,<0.171",
+  "httpx>=0.28,<1",
   "pydantic-settings>=2.16,<3",
   "pyjwt>=2.10,<3",
   "sqlalchemy[asyncio]>=2.1,<2.2",
@@ -16,7 +18,7 @@ dependencies = [
 ]
 
 [dependency-groups]
-dev = ["httpx>=0.29", "pytest>=9.2", "pytest-asyncio>=1.5", "ruff>=0.17"]
+dev = ["pytest>=9.2", "pytest-asyncio>=1.5", "pytest-xdist>=3.6", "ruff>=0.17"]
 
 [tool.uv]
 package = false
@@ -24,7 +26,7 @@ package = false
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
-addopts = "-p no:cacheprovider"
+addopts = "-p no:cacheprovider -n 3"
 pythonpath = ["."]
 testpaths = ["tests"]
 

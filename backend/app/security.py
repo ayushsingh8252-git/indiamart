@@ -6,6 +6,9 @@ from uuid import UUID
 import jwt
 from argon2 import PasswordHasher
 from argon2.exceptions import Argon2Error, InvalidHashError
+from cryptography.fernet import Fernet, InvalidToken
+
+from app.config import get_settings
 
 SESSION_COOKIE = "session"
 SESSION_LIFETIME = timedelta(days=30)
@@ -46,3 +49,15 @@ def read_session(token: str, secret: str) -> UUID | None:
 
 def sha256(value: str) -> str:
     return hashlib.sha256(value.encode()).hexdigest()
+
+
+def encrypt(value: str) -> str:
+    return Fernet(get_settings().fernet_key).encrypt(value.encode()).decode()
+
+
+def decrypt(value: str) -> str | None:
+    """None if the value was encrypted with a different key."""
+    try:
+        return Fernet(get_settings().fernet_key).decrypt(value.encode()).decode()
+    except InvalidToken:
+        return None

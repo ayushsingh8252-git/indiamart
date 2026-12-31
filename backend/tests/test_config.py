@@ -22,3 +22,12 @@ def test_bad_key_is_rejected_without_leaking_it(monkeypatch):
     with pytest.raises(ValidationError) as error:
         Settings()
     assert "my-secret-but-wrong" not in str(error.value)
+
+
+@pytest.mark.parametrize("missing", ["META_APP_SECRET", "META_VERIFY_TOKEN"])
+def test_real_whatsapp_needs_its_secrets(monkeypatch, missing):
+    monkeypatch.setenv("WHATSAPP_BACKEND", "meta")
+    Settings()
+    monkeypatch.setenv(missing, "")
+    with pytest.raises(ValidationError):
+        Settings()

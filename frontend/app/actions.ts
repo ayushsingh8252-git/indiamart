@@ -18,6 +18,12 @@ const ERRORS: Record<string, MessageKey> = {
   password: "error.password",
   phone: "error.phone",
   wa_number: "error.phone",
+  wa_phone_id: "error.wa_id",
+  wa_waba_id: "error.wa_id",
+  wa_token: "error.wa_token",
+  wa_rejected: "error.wa_rejected",
+  wa_try_again: "error.connect",
+  wa_taken: "error.wa_taken",
   catalogue_text: "error.catalogue_text",
   min_order_value: "error.min_order_value",
 };
@@ -99,6 +105,14 @@ export async function nextStep(_: FormState, form: FormData) {
 
 export async function saveWhatsApp(_: FormState, form: FormData) {
   return finish("wa", "/onboarding/wa", pick(form, "wa_number"));
+}
+
+export async function connectWhatsApp(_: FormState, form: FormData): Promise<FormState> {
+  const details = pick(form, "wa_phone_id", "wa_waba_id", "wa_token");
+  const trimmed = Object.fromEntries(Object.entries(details).map(([k, v]) => [k, v.trim()]));
+  const { error } = await send("/onboarding/wa/connect", trimmed);
+  if (error) return { error };
+  redirect("/onboarding/wa"); // stay here to show the approval status
 }
 
 export async function saveCatalogue(_: FormState, form: FormData) {

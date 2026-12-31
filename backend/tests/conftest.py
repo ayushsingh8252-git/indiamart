@@ -9,12 +9,19 @@ import httpx
 import pytest
 from sqlalchemy import text
 
-TEST_DB = "leadlocker_test"
-LIVE_REDIS_URL = os.environ["REDIS_URL"]  # the one the running worker listens to
+# Tests run in several processes at once; each gets its own database
+PROCESS = int(os.environ.get("PYTEST_XDIST_WORKER", "gw0").removeprefix("gw")) + 1
+TEST_DB = f"leadlocker_test_{PROCESS}"
+# The one the running worker listens to. Kept in the environment because the test
+# processes inherit REDIS_URL after it was changed below
+LIVE_REDIS_URL = os.environ.setdefault("LIVE_REDIS_URL", os.environ["REDIS_URL"])
 SERVER = os.environ["DATABASE_URL"].rsplit("/", 1)[0]
 os.environ["DATABASE_URL"] = f"{SERVER}/{TEST_DB}"
-os.environ["REDIS_URL"] = LIVE_REDIS_URL.rsplit("/", 1)[0] + "/1"
+os.environ["REDIS_URL"] = LIVE_REDIS_URL.rsplit("/", 1)[0] + f"/{PROCESS}"
 os.environ["PUBLIC_BASE_URL"] = "https://app.example.com"
+os.environ["WHATSAPP_BACKEND"] = "mock"
+os.environ["META_APP_SECRET"] = "test-app-secret"
+os.environ["META_VERIFY_TOKEN"] = "test-verify-token"
 
 from app.main import app  # noqa: E402  must see the variables above
 
@@ -46,6 +53,7 @@ async def client():
         async with app.state.sessionmaker() as db:
             await db.execute(text("DELETE FROM sellers"))  # other tables cascade
             await db.execute(text("DELETE FROM events"))
+            await db.execute(text("DELETE FROM dnd_suppression"))
             await db.commit()
         await app.state.redis.flushdb()
         transport = httpx.ASGITransport(app=app)

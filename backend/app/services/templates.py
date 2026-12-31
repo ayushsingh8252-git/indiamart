@@ -1,0 +1,118 @@
+"""The messages buyers receive. Meta must approve each one before it can be sent.
+
+Wording stays factual: Meta bills persuasive text at the marketing rate, about 7 times more.
+To change a text, raise VERSION, because an approved template keeps its old wording.
+"""
+
+import logging
+from uuid import UUID
+
+from sqlalchemy import func, select
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from app.models import Lead, Seller, WaTemplate
+from app.security import decrypt
+from app.services.whatsapp import Account, WhatsApp, WhatsAppError
+
+log = logging.getLogger("arq.worker")
+
+VERSION = 1
+LANGUAGE = "en"
+EXAMPLE = ["Prabhat", "Caustic Soda Flakes", "Asha Chemicals"]
+# {{1}} buyer, {{2}} product, {{3}} seller
+TEMPLATES = {
+    "first_reply": (
+        "Hi {{1}}, your IndiaMART enquiry about {{2}} has been received by {{3}}. "
+        "Our team will contact you on this number. "
+        "You can reply here with the quantity and delivery city. "
+        "To stop these messages, reply STOP."
+    ),
+    "followup_1": (
+        "Hi {{1}}, your IndiaMART enquiry about {{2}} with {{3}} is still open. "
+        "Reply YES to receive the full quote, or STOP to close the enquiry."
+    ),
+    "followup_2": (
+        "Hi {{1}}, your IndiaMART enquiry about {{2}} with {{3}} will be closed soon. "
+        "Reply YES to keep it open, or STOP to close it now."
+    ),
+}
+
+
+def meta_name(name: str) -> str:
+    """Prefixed, so it cannot clash with templates the seller already has."""
+    return f"leadlocker_{name}_v{VERSION}"
+
+
+def one_line(value: str | None, default: str) -> str:
+    """Meta rejects line breaks in values, and a long value would drown the message."""
+    return " ".join((value or "").split())[:60].strip() or default
+
+
+def template_values(lead: Lead, seller: Seller) -> list[str]:
+    # "IndiaMART Buyer" is what IndiaMART sends when it does not know the name
+    name = None if lead.buyer_name == "IndiaMART Buyer" else lead.buyer_name
+    return [
+        one_line(name, "there"),
+        one_line(lead.product_asked, "your requirement"),
+        one_line(seller.company_name, "the seller"),
+    ]
+
+
+def render(name: str, values: list[str]) -> str:
+    text = TEMPLATES[name]
+    for i, value in enumerate(values, 1):
+        text = text.replace(f"{{{{{i}}}}}", value)
+    return text
+
+
+def account_for(seller: Seller) -> Account | None:
+    if not (seller.wa_phone_id and seller.wa_waba_id and seller.wa_token):
+        return None
+    waba_id, token = decrypt(seller.wa_waba_id), decrypt(seller.wa_token)
+    if waba_id is None or token is None:
+        log.error("Cannot read WhatsApp details of seller %s: was FERNET_KEY changed?", seller.id)
+        return None
+    return Account(seller.wa_phone_id, waba_id, token)
+
+
+async def sync_templates(
+    sessionmaker: async_sessionmaker[AsyncSession], whatsapp: WhatsApp, seller_id: UUID
+) -> None:
+    """Creates missing templates and records what Meta decided. Safe to repeat."""
+    async with sessionmaker() as db:
+        seller = await db.get(Seller, seller_id)
+        account = account_for(seller) if seller else None
+    if account is None:
+        return
+    try:
+        remote = await whatsapp.list_templates(account)
+    except WhatsAppError as exc:
+        log.warning("Could not list templates of seller %s: %s", seller_id, exc)
+        return
+    for name, body in TEMPLATES.items():
+        template = remote.get(meta_name(name))
+        if template is None:
+            try:
+                template = await whatsapp.create_template(
+                    account, meta_name(name), LANGUAGE, body, EXAMPLE
+                )
+            except WhatsAppError as exc:
+                log.warning("Could not create %s for seller %s: %s", name, seller_id, exc)
+                continue
+        async with sessionmaker() as db:
+            # The seller may have connected a different number in the meantime
+            current = await db.scalar(
+                select(Seller.wa_phone_id).where(Seller.id == seller_id).with_for_update(read=True)
+            )
+            if current != account.phone_id:
+                return
+            values = template._asdict() | {"language": LANGUAGE}
+            await db.execute(
+                insert(WaTemplate)
+                .values(seller_id=seller_id, name=name, **values)
+                .on_conflict_do_update(
+                    index_elements=["seller_id", "name"], set_=values | {"updated_at": func.now()}
+                )
+            )
+            await db.commit()

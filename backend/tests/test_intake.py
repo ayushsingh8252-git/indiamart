@@ -45,7 +45,11 @@ class Outbox(list):
 
 @pytest.fixture
 def ctx(client):
-    return {"sessionmaker": app.state.sessionmaker, "email": Outbox()}
+    return {
+        "sessionmaker": app.state.sessionmaker,
+        "email": Outbox(),
+        "whatsapp": app.state.whatsapp,
+    }
 
 
 async def address(client) -> str:
@@ -88,9 +92,10 @@ async def test_push_becomes_a_lead(seller, url, ctx):
     assert lead.product_asked == "Caustic Soda Flakes"
     assert lead.requirement_text == LEAD["QUERY_MESSAGE"]
     assert lead.quantity_text is None
+    assert (lead.query_type, lead.buyer_state) == ("W", "Uttar Pradesh")
     assert (lead.status, lead.score) == ("new", None)
 
-    [event] = await rows(Event)
+    [event] = [e for e in await rows(Event) if e.type == "lead_received"]
     assert (event.type, event.lead_id) == ("lead_received", lead.id)
     logged = json.dumps(event.payload)
     for private in ("Prabhat", "9999999999", "prabhat@example.com", "caustic"):
@@ -105,7 +110,7 @@ async def test_same_lead_is_stored_once(seller, url, ctx):
     assert len(jobs) == 5
     await asyncio.gather(*(process_lead(ctx, *j.args) for j in jobs + jobs))
     assert len(await rows(Lead)) == 1
-    assert len(await rows(Event)) == 1
+    assert [e.type for e in await rows(Event)].count("lead_received") == 1
     assert all(i.processed_at and not i.error for i in await rows(WebhookInbox))
 
 

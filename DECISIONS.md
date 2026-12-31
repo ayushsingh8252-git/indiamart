@@ -10,6 +10,8 @@ Where the spec was unclear, outdated or in conflict, this is what we do instead.
 | Next.js | 16, not 14 | Version 14 stopped getting routine security fixes in October 2025 |
 | Usage and budget caps | `usage_monthly` table with fractional rupees | One scoring call costs about ₹0.01. Whole-rupee columns would stay at 0 and the cap would never trigger. The `*_budget_used` columns stay but are unused |
 | Extra tables and columns | `auth_tokens`, `webhook_inbox`, `wa_templates`, `billing`, `leads.automation_paused`, `followups.quote_id`, `followups.invoice_id`, unique indexes | Needed by features the spec asks for but its data model leaves out |
+| `leads.query_type`, `leads.buyer_state` | Added | IndiaMART sends both. The first says how the lead came in; the second makes the delivery-state check exact |
+| Catalogue views | No automatic WhatsApp message; the lead is still saved | These people only looked at a catalogue, so "your enquiry" would be untrue |
 | WhatsApp template category | Neutral wording, submitted as UTILITY. Store the category Meta assigns and count the ₹500 cap at that rate | Meta decides the category, and is likely to treat sales follow-ups as MARKETING |
 
 ## Defaults for later phases
@@ -29,6 +31,22 @@ Where the spec was unclear, outdated or in conflict, this is what we do instead.
 | 8 | Buyer says "paid" | Mark the invoice paid, as the spec says, and give the seller a one-tap undo |
 | 9 | When to call | 4 hours after the first follow-up with no reply. The spec gives three timings; Section 1 wins |
 | 12 | Landing page | "17 of 40" is shown as an example. "Works with" is plain text, with no logos until permission is given |
+
+## Phase 3
+
+- **Message texts** differ from the spec: neutral wording, and the seller's company name, so the buyer knows who is writing. The full texts are in `backend/app/services/templates.py`.
+- **No price or catalogue link in the first reply yet.** The price version comes in Phase 4 with the check against the seller's own text. There is no catalogue page to link to.
+- **Template names at Meta** are `leadlocker_first_reply_v1` and so on, so they cannot clash with ones the seller already has.
+- **Buyer replies** are handled before we answer Meta. If anything fails, Meta sends the event again.
+- **What counts as a reply:** everything, including photos, voice notes and reactions.
+- **One buyer, several enquiries:** a reply cancels follow-ups for all of that buyer's enquiries with that seller, but only one lead is marked as replied: the one they quoted, or else the latest.
+- **STOP** blocks WhatsApp to that number from every seller on LeadLocker, because the spec's table holds one row per phone number. It also marks the lead as lost.
+- **A crash during sending** can lose a message but never sends it twice. The spec's follow-up states gain `sending`.
+- **Undelivered first replies** (for example, no WhatsApp on that number) turn the lead back to untouched, so the seller sees it.
+- **Only Indian mobile numbers** get automatic messages. Prices for other countries are different, so the budget would be wrong.
+- **Limits:** 100 messages an hour per seller (extra ones wait) and ₹500 a month (extra ones are cancelled and logged as `budget_hit`).
+- **Waiting for approval:** messages wait up to 24 hours for Meta to approve a template, then are cancelled.
+- **Prices** of ₹0.115 (utility) and ₹0.8631 (marketing) come from the spec. Check them against Meta's current rate card before going live.
 
 ## Phase 2
 

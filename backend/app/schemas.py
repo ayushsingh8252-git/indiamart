@@ -95,6 +95,13 @@ class WhatsAppIn(BaseModel):
     wa_number: Mobile
 
 
+class WhatsAppAccountIn(BaseModel):
+    # Digits only: these become part of a web address
+    wa_phone_id: str = Field(pattern=r"^[0-9]{5,30}$")
+    wa_waba_id: str = Field(pattern=r"^[0-9]{5,30}$")
+    wa_token: str = Field(pattern=r"^[A-Za-z0-9._|-]{10,1000}$")
+
+
 class CatalogueIn(BaseModel):
     catalogue_text: Annotated[
         str, StringConstraints(strip_whitespace=True, min_length=1, max_length=20_000)
