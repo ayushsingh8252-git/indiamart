@@ -6,13 +6,13 @@ import { Card } from "@/components/page";
 import { PdfInput } from "@/components/pdf-input";
 import { Field, Input } from "@/components/ui/field";
 import type { LeadDetail, Quote } from "@/lib/api";
-import { dateTime } from "@/lib/dates";
+import { dateTime, dayOnly } from "@/lib/dates";
 import { getLang, getTranslator } from "@/lib/i18n";
 import { cn, rupees } from "@/lib/utils";
 
 const summary = "min-h-11 cursor-pointer py-2.5 font-medium";
 
-async function QuoteItem({ quote }: { quote: Quote }) {
+export async function QuoteItem({ quote }: { quote: Quote }) {
   const [t, lang] = await Promise.all([getTranslator(), getLang()]);
   const replaced = quote.lost_reason === "replaced";
   const amountForm = (
@@ -20,6 +20,9 @@ async function QuoteItem({ quote }: { quote: Quote }) {
       <input type="hidden" name="id" value={quote.id} />
       <Field label={t("quote.amount")}>
         <Input name="amount" inputMode="numeric" defaultValue={quote.amount ?? ""} required />
+      </Field>
+      <Field label={t("quote.valid_until")} hint={t("quote.valid_until.hint")}>
+        <Input name="valid_until" type="date" defaultValue={quote.valid_until ?? ""} />
       </Field>
     </ActionForm>
   );
@@ -39,6 +42,11 @@ async function QuoteItem({ quote }: { quote: Quote }) {
       <p className="text-muted-foreground">
         {t("quote.sent_on")}: {dateTime(quote.sent_at, lang)}
       </p>
+      {quote.valid_until && !replaced && (
+        <p className="text-muted-foreground">
+          {t("quote.valid_until")}: {dayOnly(quote.valid_until, lang)}
+        </p>
+      )}
       {quote.has_pdf && (
         <a
           href={`/quotes/${quote.id}/pdf`}
@@ -81,6 +89,9 @@ export async function Quotes({ lead }: { lead: LeadDetail }) {
       </Field>
       <Field label={t("quote.number")} hint={t("onboarding.optional")}>
         <Input name="quote_number" maxLength={40} />
+      </Field>
+      <Field label={t("quote.valid_until")} hint={t("quote.valid_until.hint")}>
+        <Input name="valid_until" type="date" />
       </Field>
     </ActionForm>
   );

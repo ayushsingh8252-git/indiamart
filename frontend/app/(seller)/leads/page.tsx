@@ -3,6 +3,7 @@ import Link from "next/link";
 
 import { LeadList } from "@/components/lead-list";
 import { Card } from "@/components/page";
+import { Pager, readPage } from "@/components/pager";
 import { buttonVariants } from "@/components/ui/button";
 import { getLeads, getNumbers } from "@/lib/api";
 import { getTranslator } from "@/lib/i18n";
@@ -42,7 +43,7 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
   const search = await searchParams;
   const untouched = search.filter === "untouched";
   const newest = search.sort === "newest";
-  const page = Math.min(Math.max(Math.trunc(Number(search.page)) || 1, 1), 10_000);
+  const page = readPage(search.page);
   const query = new URLSearchParams({
     untouched: String(untouched),
     sort: newest ? "newest" : "score",
@@ -113,33 +114,7 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
       ) : (
         <Empty untouched={untouched && page === 1} anyLeads={numbers.total > 0} />
       )}
-      {pages > 1 && leads.length > 0 && (
-        <nav className="flex items-center justify-between gap-2">
-          {page > 1 ? (
-            <Link
-              href={link({ page: String(page - 1) })}
-              className={buttonVariants({ variant: "secondary" })}
-            >
-              {t("leads.previous")}
-            </Link>
-          ) : (
-            <span />
-          )}
-          <span>
-            {t("leads.pages").replace("{page}", String(page)).replace("{pages}", String(pages))}
-          </span>
-          {page < pages ? (
-            <Link
-              href={link({ page: String(page + 1) })}
-              className={buttonVariants({ variant: "secondary" })}
-            >
-              {t("leads.next")}
-            </Link>
-          ) : (
-            <span />
-          )}
-        </nav>
-      )}
+      {leads.length > 0 && <Pager page={page} pages={pages} link={(to) => link({ page: String(to) })} />}
     </>
   );
 }

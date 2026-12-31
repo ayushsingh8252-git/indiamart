@@ -11,15 +11,16 @@ from sqlalchemy import String, cast, func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import aliased
 
-from app.models import Event, Invoice, Lead, Message, Seller
+from app.models import Event, Invoice, InvoiceIntent, Lead, Message, Seller
 from app.services import guards
 from app.services.guards import add_usage, this_month
-from app.services.invoices import log, mark_paid, schedule_reminders
+from app.services.invoices import log, mark_disputed, mark_paid, schedule_reminders
 from app.services.lead_scoring import budget_left
 from app.services.llm import Answer, Llm
 from app.services.payment_text import OTHER, SCHEMA, Reading, build_prompt, by_rules, check, clean
 
 READ = "payment_reply"
+INTENTS = {"promise": "promise_date", "other": "unknown"}  # as stored for the seller to read
 
 
 async def unpaid_invoices(db: AsyncSession, seller_id: UUID, lead_ids: list[UUID]) -> list[Invoice]:
@@ -104,6 +105,18 @@ async def read_reply(
         current = await unpaid_invoices(db, event.seller_id, list(lead_ids))
         current = [i for i in current if str(i.id) in about]
         reading, affected = await act(db, reading, current, one)
+        for invoice in affected or current:
+            db.add(
+                InvoiceIntent(
+                    invoice_id=invoice.id,
+                    lead_id=invoice.lead_id,
+                    seller_id=invoice.seller_id,
+                    raw_reply=text or None,
+                    intent=INTENTS.get(reading.intent, reading.intent),
+                    promise_date=reading.promised,
+                    dispute_reason=text[:200] if reading.intent == "dispute" else None,
+                )
+            )
         tell = event.payload["tell"] or reading.intent != "other"
         payload = {
             "event_id": event_id,
@@ -125,7 +138,7 @@ async def act(
     if reading.intent == "promise":
         start = reading.promised + timedelta(days=1)
         for invoice in chosen or unpaid:
-            await schedule_reminders(db, invoice, start)
+            await schedule_reminders(db, invoice, start, promised=True)
             log(db, invoice, "payment_promised", until=reading.promised.isoformat())
         return reading, chosen or unpaid
     if not chosen:
@@ -133,8 +146,7 @@ async def act(
     if reading.intent == "paid":
         await mark_paid(db, chosen[0], "buyer")
     elif reading.intent == "dispute":
-        chosen[0].status = "disputed"
-        log(db, chosen[0], "invoice_disputed")
+        await mark_disputed(db, chosen[0], "buyer")
     return reading, chosen
 
 

@@ -11,8 +11,9 @@ from sqlalchemy import func, select
 
 from app.deps import CurrentSeller, Db
 from app.models import Event, Followup, Invoice, Lead, Message, Quote
+from app.services import guards
 from app.services.guards import IST, VOICE_CALL, this_month
-from app.services.invoices import money
+from app.services.invoices import money, suggest_invoice, was_recovered
 from app.services.lead_scoring import CATALOGUE_VIEW
 from app.services.outbound import cancel_followups, deliver, lock_lead
 from app.services.quotes import REPLACED, close_quotes, reopen_quote, was_answered, win_quote
@@ -92,6 +93,7 @@ class QuoteOut(BaseModel):
     status: str
     lost_reason: str | None
     sent_at: datetime
+    valid_until: date | None
     pdf_url: str | None = Field(exclude=True)
 
     @computed_field
@@ -109,6 +111,41 @@ class InvoiceOut(BaseModel):
     status: str
     paid_at: datetime | None
     payment_link: str | None
+    recovered: bool = False  # paid after a reminder from us
+
+
+class LeadBrief(BaseModel):
+    """What the quote and payment pages show about the buyer."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    buyer_name: str | None
+    buyer_phone: str | None
+    buyer_city: str | None
+    product_asked: str | None
+    status: str
+
+
+def near(day: date) -> date:
+    """Catches a wrong year."""
+    if abs(day - guards.now_in_india().date()) > timedelta(days=366):
+        raise ValueError("too far away")
+    return day
+
+
+async def followups_of(db: Db, where) -> list[FollowupOut]:
+    found = await db.scalars(select(Followup).where(where).order_by(Followup.due_at))
+    return [FollowupOut.model_validate(f) for f in found]
+
+
+async def thread_of(db: Db, lead_id: UUID) -> list[MessageOut]:
+    found = await db.scalars(
+        select(Message)
+        .where(Message.lead_id == lead_id, Message.channel == "whatsapp")
+        .order_by(Message.sent_at)
+    )
+    return [MessageOut.model_validate(m) for m in found]
 
 
 class LeadDetail(LeadRow):
@@ -120,6 +157,7 @@ class LeadDetail(LeadRow):
     can_send: bool
     messages: list[MessageOut]
     calls: list[CallOut]
+    suggested_invoice: dict | None  # for the won quote
     followups: list[FollowupOut]
     quotes: list[QuoteOut]
     invoices: list[InvoiceOut]
@@ -226,9 +264,13 @@ async def lead_detail(lead_id: UUID, seller: CurrentSeller, db: Db) -> LeadDetai
     quotes = await db.scalars(
         select(Quote).where(Quote.lead_id == lead.id).order_by(Quote.sent_at.desc())
     )
-    invoices = await db.scalars(
-        select(Invoice).where(Invoice.lead_id == lead.id).order_by(Invoice.created_at.desc())
+    quotes = quotes.all()
+    invoices = await db.execute(
+        select(Invoice, was_recovered())
+        .where(Invoice.lead_id == lead.id)
+        .order_by(Invoice.created_at.desc())
     )
+    won_quote = next((q for q in quotes if q.status == "won"), None)
     row = {name: getattr(lead, name) for name in LeadDetail.model_fields if hasattr(lead, name)}
     return LeadDetail(
         **row,
@@ -237,8 +279,13 @@ async def lead_detail(lead_id: UUID, seller: CurrentSeller, db: Db) -> LeadDetai
         calls=[CallOut.model_validate(m) for m in messages if m.channel == "voice"],
         followups=[FollowupOut.model_validate(f) for f in followups],
         quotes=[QuoteOut.model_validate(q) for q in quotes],
-        invoices=[InvoiceOut.model_validate(i) for i in invoices],
+        invoices=[invoice_out(i, recovered) for i, recovered in invoices],
+        suggested_invoice=await suggest_invoice(db, won_quote) if won_quote else None,
     )
+
+
+def invoice_out(invoice: Invoice, recovered: bool | None) -> InvoiceOut:
+    return InvoiceOut.model_validate(invoice).model_copy(update={"recovered": bool(recovered)})
 
 
 def log(db: Db, lead: Lead, event: str, **payload) -> None:
@@ -270,12 +317,16 @@ async def pause(data: PauseIn, lead: OwnLead, db: Db) -> None:
     await db.commit()
 
 
-@router.post("/leads/{lead_id}/won", status_code=204)
-async def won(lead: OwnLead, db: Db) -> None:
+async def win_lead(db: Db, lead: Lead) -> None:
     lead.status = "won"
     await win_quote(db, lead.id)
     await cancel_followups(db, [lead.id], "lead_closed", payments=False)
     log(db, lead, "lead_won")
+
+
+@router.post("/leads/{lead_id}/won", status_code=204)
+async def won(lead: OwnLead, db: Db) -> None:
+    await win_lead(db, lead)
     await db.commit()
 
 

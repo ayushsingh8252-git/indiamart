@@ -32,6 +32,24 @@ Where the spec was unclear, outdated or in conflict, this is what we do instead.
 | 9 | When to call | 4 hours after the first follow-up with no reply. The spec gives three timings; Section 1 wins |
 | 12 | Landing page | "17 of 40" is shown as an example. "Works with" is plain text, with no logos until permission is given |
 
+## Step 2 after Phase 9: quotes and payments
+
+This follows the owner's Stage 1 prompt. Where it differs:
+
+- **Addresses keep the existing style:** `POST /quotes/{id}/won` instead of `PATCH`, no `/api` prefix, "Payments" instead of "Invoices" on screen.
+- **"₹ recovered" counts at once,** not after a day, and only within 30 days of our first reminder.
+- **"Cheque sent"** is left to the seller. A cheque in the post is not money received.
+- **An invoice that is already late** gets the "overdue" text the next morning, not "due today".
+- **Reminder texts** stay neutral. The day 7 text names the "valid till" date if there is one; it does not offer to hold the price. Its two new versions need approval from Meta.
+- **"Valid till" from a PDF:** only a written date is used. "Valid for 15 days" does not say from when.
+- **After a promise,** the next reminder goes out the day after the promised date.
+- **One-tap invoice:** `INV-` and the quote number, the quote's amount, due in 15 days. The buyer sees that number, so the screen shows it before the tap.
+- **`invoice_intents.dispute_reason`** holds the buyer's own words. A model never writes it.
+- **Deleting a quote** is possible until the buyer answers.
+- **Seller marks a problem:** it does not appear on Today for 3 days, because the seller already knows.
+- **PDF preview:** a link opens the PDF. Phones often cannot show a PDF inside a page.
+- **`templates/status.json`** is an overview for people. Each seller's real approvals are in `wa_templates`.
+
 ## Step 1 after Phase 9: the simple experience
 
 The order of work changed on 31 December 2026: simple experience, quotes and payments, calls, Sarvam, one-button WhatsApp, then privacy and launch. Billing (Phase 10) is postponed.

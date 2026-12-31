@@ -4,7 +4,7 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { cache } from "react";
 
-import type { Category, Step } from "@/lib/options";
+import type { Category, InvoiceFilter, QuoteFilter, Step } from "@/lib/options";
 
 const BASE = process.env.API_INTERNAL_URL ?? "http://localhost:8000";
 const SESSION = "session";
@@ -84,7 +84,15 @@ export type Numbers = {
   replies: number;
   untouched: number;
   quotes: { sent: number; chased: number; replied: number; won: number };
-  money: { invoices: number; recovered: number; overdue: number; overdue_paid: number };
+  money: {
+    invoices: number;
+    paid: number;
+    unpaid: number;
+    late: number;
+    recovered: number;
+    overdue: number;
+    overdue_paid: number;
+  };
 };
 
 export type LeadStatus =
@@ -135,7 +143,23 @@ export type LeadDetail = Lead & {
   }[];
   quotes: Quote[];
   invoices: Invoice[];
+  suggested_invoice: SuggestedInvoice | null;
 };
+
+export type Buyer = Pick<
+  Lead,
+  "id" | "buyer_name" | "buyer_phone" | "buyer_city" | "product_asked" | "status"
+>;
+
+export type SuggestedInvoice = { invoice_number: string; amount: number | null; due_date: string };
+
+export type QuoteRow = Quote & {
+  lead: Buyer;
+  reminders_left: number;
+  next_reminder: string | null;
+};
+
+export type InvoiceRow = Invoice & { lead: Buyer; days_late: number; next_reminder: string | null };
 
 export type Call = {
   id: string;
@@ -152,6 +176,8 @@ export type Invoice = {
   amount: number;
   due_date: string;
   status: "unpaid" | "paid" | "disputed";
+  paid_at: string | null;
+  recovered: boolean;
 };
 
 export type Quote = {
@@ -161,6 +187,7 @@ export type Quote = {
   status: "sent" | "replied" | "negotiating" | "won" | "lost";
   lost_reason: string | null;
   sent_at: string;
+  valid_until: string | null;
   has_pdf: boolean;
 };
 
@@ -192,22 +219,56 @@ export const getToday = (everything: boolean) =>
 export const getLeads = (query: URLSearchParams) =>
   get<{ leads: Lead[]; total: number; pages: number }>(`/leads?${query}`);
 
-/** Null if there is no such lead, or it belongs to someone else. */
-export async function getLead(id: string): Promise<LeadDetail | null> {
+export const getQuotes = (show: QuoteFilter, page: number) =>
+  get<{ quotes: QuoteRow[]; total: number; pages: number }>(`/quotes?show=${show}&page=${page}`);
+
+export const getInvoices = (show: InvoiceFilter, page: number) =>
+  get<{ invoices: InvoiceRow[]; total: number; pages: number }>(
+    `/invoices?show=${show}&page=${page}`,
+  );
+
+/** Won quotes without an invoice. */
+export const getSuggested = () =>
+  get<{ quote_id: string; lead: Buyer; invoice: SuggestedInvoice }[]>("/invoices/suggested");
+
+/** Null if there is no such thing, or it belongs to someone else. */
+async function getOne<T>(kind: "leads" | "quotes" | "invoices", id: string): Promise<T | null> {
   if (!UUID.test(id)) return null;
-  const response = await api(`/leads/${id}`);
+  const response = await api(`/${kind}/${id}`);
   if (response.status === 401) redirect("/login");
   if (response.status === 404) return null;
-  if (!response.ok) throw new Error(`GET /leads/{id} returned ${response.status}`);
+  if (!response.ok) throw new Error(`GET /${kind}/{id} returned ${response.status}`);
   return response.json();
 }
+
+export const getLead = (id: string) => getOne<LeadDetail>("leads", id);
+
+type Story = { lead: Buyer; followups: LeadDetail["followups"]; messages: LeadDetail["messages"] };
+
+export const getQuote = (id: string) =>
+  getOne<Story & { quote: Quote; suggested_invoice: SuggestedInvoice | null }>("quotes", id);
+
+export const getInvoice = (id: string) =>
+  getOne<
+    Story & {
+      invoice: Invoice;
+      days_late: number;
+      answers: {
+        raw_reply: string | null;
+        intent: "paid" | "promise_date" | "dispute" | "unknown";
+        promise_date: string | null;
+        parsed_at: string;
+      }[];
+    }
+  >("invoices", id);
 
 export type WhatsApp = {
   connected: boolean;
   templates: {
     name:
       | "first_reply" | "first_reply_price" | "followup_1" | "followup_2" | "quote_d2"
-      | "quote_d2_pdf" | "quote_d4" | "quote_d7" | "quote_d7_pdf" | "quote_d14"
+      | "quote_d2_pdf" | "quote_d4" | "quote_d7" | "quote_d7_pdf" | "quote_d7_valid"
+      | "quote_d7_valid_pdf" | "quote_d14"
       | "pay_before_due" | "pay_on_due" | "pay_7d" | "pay_15d";
     status: string;
   }[];

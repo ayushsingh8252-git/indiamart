@@ -118,6 +118,7 @@ class Quote(Base):
     __tablename__ = "quotes"
     __table_args__ = (
         Index("ix_quotes_seller_sent", "seller_id", "sent_at"),
+        Index("ix_quotes_seller_status", "seller_id", "status"),
         Index("ix_quotes_lead", "lead_id"),
     )
 
@@ -131,6 +132,7 @@ class Quote(Base):
     # sent | replied | negotiating | won | lost
     sent_at: Mapped[CreatedAt]
     won_at: Mapped[Time | None]
+    valid_until: Mapped[date | None]
     # price | no_answer | bought_elsewhere | not_serious | other | buyer_opted_out | replaced
     lost_reason: Mapped[Str | None]
 
@@ -140,7 +142,7 @@ class Invoice(Base):
 
     __tablename__ = "invoices"
     __table_args__ = (
-        Index("ix_invoices_seller", "seller_id", "status"),
+        Index("ix_invoices_seller", "seller_id", "status", "due_date"),
         Index("ix_invoices_lead", "lead_id"),
     )
 
@@ -156,6 +158,23 @@ class Invoice(Base):
     paid_amount: Mapped[int | None]
     payment_link: Mapped[Str | None]
     created_at: Mapped[CreatedAt]
+
+
+class InvoiceIntent(Base):
+    """What a buyer answered about an invoice, and how it was understood."""
+
+    __tablename__ = "invoice_intents"
+    __table_args__ = (Index("ix_invoice_intents_invoice", "invoice_id"),)
+
+    id: Mapped[Id]
+    invoice_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("invoices.id", ondelete="CASCADE"))
+    lead_id: Mapped[LeadId]
+    seller_id: Mapped[SellerId]
+    raw_reply: Mapped[Str | None]
+    intent: Mapped[Str]  # promise_date | dispute | paid | unknown
+    promise_date: Mapped[date | None]
+    dispute_reason: Mapped[Str | None]  # the buyer's own words
+    parsed_at: Mapped[CreatedAt]
 
 
 class Followup(Base):

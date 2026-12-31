@@ -89,6 +89,8 @@ class History:
                 self.calls[lead] = at
         elif event.type in ("payment_confirmed", "invoice_reopened", "invoice_disputed"):
             self.said_paid.pop(invoice, None)
+            if data.get("source") == "seller":  # they know; ask again in a few days
+                self.disputed[invoice] = self.handled[lead] = at
         elif event.type == "payment_received" and data.get("source") == "seller":
             self.said_paid.pop(invoice, None)
         elif event.type in HANDLED:

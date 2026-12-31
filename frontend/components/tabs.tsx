@@ -1,6 +1,6 @@
 "use client";
 
-import { CalendarCheck, FilePlus, Inbox } from "lucide-react";
+import { CalendarCheck, FileText, Inbox, IndianRupee } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
@@ -10,7 +10,8 @@ import { cn } from "@/lib/utils";
 const TABS = [
   { href: "/dashboard", label: "nav.today", Icon: CalendarCheck },
   { href: "/leads", label: "nav.leads", Icon: Inbox },
-  { href: "/quotes/new", label: "nav.quote", Icon: FilePlus },
+  { href: "/quotes", label: "nav.quotes", Icon: FileText },
+  { href: "/payments", label: "nav.payments", Icon: IndianRupee },
 ] as const;
 
 /** The main pages: along the bottom on a phone, at the side on a computer. */
@@ -23,7 +24,7 @@ export function Tabs({ place }: { place: "bottom" | "side" }) {
       aria-label={t("nav.main")}
       className={
         bottom
-          ? "fixed inset-x-0 bottom-0 z-20 grid grid-cols-3 border-t border-border bg-background pb-[env(safe-area-inset-bottom)] lg:hidden"
+          ? "fixed inset-x-0 bottom-0 z-20 grid grid-cols-4 border-t border-border bg-background pb-[env(safe-area-inset-bottom)] lg:hidden"
           : "flex flex-col gap-1"
       }
     >

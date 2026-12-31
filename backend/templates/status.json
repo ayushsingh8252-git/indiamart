@@ -1,0 +1,146 @@
+[
+  {
+    "name": "first_reply",
+    "name_at_meta": "leadlocker_first_reply_v1",
+    "category": "UTILITY",
+    "language": "en",
+    "document_header": false,
+    "body": "Hi {{1}}, your IndiaMART enquiry about {{2}} has been received by {{3}}. Our team will contact you on this number. You can reply here with the quantity and delivery city. To stop these messages, reply STOP.",
+    "approval": "not submitted"
+  },
+  {
+    "name": "first_reply_price",
+    "name_at_meta": "leadlocker_first_reply_price_v1",
+    "category": "UTILITY",
+    "language": "en",
+    "document_header": false,
+    "body": "Hi {{1}}, your IndiaMART enquiry about {{2}} has been received by {{3}}. The listed price is {{4}}. Our team will confirm the details on this number. You can reply here with the quantity and delivery city. To stop these messages, reply STOP.",
+    "approval": "not submitted"
+  },
+  {
+    "name": "followup_1",
+    "name_at_meta": "leadlocker_followup_1_v1",
+    "category": "UTILITY",
+    "language": "en",
+    "document_header": false,
+    "body": "Hi {{1}}, your IndiaMART enquiry about {{2}} with {{3}} is still open. Reply YES to receive the full quote, or STOP to close the enquiry.",
+    "approval": "not submitted"
+  },
+  {
+    "name": "followup_2",
+    "name_at_meta": "leadlocker_followup_2_v1",
+    "category": "UTILITY",
+    "language": "en",
+    "document_header": false,
+    "body": "Hi {{1}}, your IndiaMART enquiry about {{2}} with {{3}} will be closed soon. Reply YES to keep it open, or STOP to close it now.",
+    "approval": "not submitted"
+  },
+  {
+    "name": "quote_d2",
+    "name_at_meta": "leadlocker_quote_d2_v1",
+    "category": "UTILITY",
+    "language": "en",
+    "document_header": false,
+    "body": "Hi {{1}}, did you receive the quote for {{2}} from {{3}}? Reply YES to confirm, or STOP to end these messages.",
+    "approval": "not submitted"
+  },
+  {
+    "name": "quote_d2_pdf",
+    "name_at_meta": "leadlocker_quote_d2_pdf_v1",
+    "category": "UTILITY",
+    "language": "en",
+    "document_header": true,
+    "body": "Hi {{1}}, did you receive the quote for {{2}} from {{3}}? A copy is attached. Reply YES to confirm, or STOP to end these messages.",
+    "approval": "not submitted"
+  },
+  {
+    "name": "quote_d4",
+    "name_at_meta": "leadlocker_quote_d4_v1",
+    "category": "UTILITY",
+    "language": "en",
+    "document_header": false,
+    "body": "Hi {{1}}, do you have any questions about the quote for {{2}} from {{3}}? Reply here if price or delivery is an issue, or STOP to end these messages.",
+    "approval": "not submitted"
+  },
+  {
+    "name": "quote_d7",
+    "name_at_meta": "leadlocker_quote_d7_v1",
+    "category": "UTILITY",
+    "language": "en",
+    "document_header": false,
+    "body": "Hi {{1}}, the quote for {{2}} from {{3}} is waiting for your answer. Reply YES to go ahead, or STOP to end these messages.",
+    "approval": "not submitted"
+  },
+  {
+    "name": "quote_d7_pdf",
+    "name_at_meta": "leadlocker_quote_d7_pdf_v1",
+    "category": "UTILITY",
+    "language": "en",
+    "document_header": true,
+    "body": "Hi {{1}}, the quote for {{2}} from {{3}} is waiting for your answer. A copy is attached. Reply YES to go ahead, or STOP to end these messages.",
+    "approval": "not submitted"
+  },
+  {
+    "name": "quote_d7_valid",
+    "name_at_meta": "leadlocker_quote_d7_valid_v1",
+    "category": "UTILITY",
+    "language": "en",
+    "document_header": false,
+    "body": "Hi {{1}}, the quote for {{2}} from {{3}} is valid till {{4}}. Reply YES to go ahead, or STOP to end these messages.",
+    "approval": "not submitted"
+  },
+  {
+    "name": "quote_d7_valid_pdf",
+    "name_at_meta": "leadlocker_quote_d7_valid_pdf_v1",
+    "category": "UTILITY",
+    "language": "en",
+    "document_header": true,
+    "body": "Hi {{1}}, the quote for {{2}} from {{3}} is valid till {{4}}. A copy is attached. Reply YES to go ahead, or STOP to end these messages.",
+    "approval": "not submitted"
+  },
+  {
+    "name": "quote_d14",
+    "name_at_meta": "leadlocker_quote_d14_v1",
+    "category": "UTILITY",
+    "language": "en",
+    "document_header": false,
+    "body": "Hi {{1}}, the quote for {{2}} from {{3}} will be closed now. Reply YES if you still need it, or STOP to end these messages.",
+    "approval": "not submitted"
+  },
+  {
+    "name": "pay_before_due",
+    "name_at_meta": "leadlocker_pay_before_due_v1",
+    "category": "UTILITY",
+    "language": "en",
+    "document_header": false,
+    "body": "Hi {{1}}, a reminder from {{2}}: invoice {{3}} for {{4}} is due on {{5}}. How to pay: {{6}}\nReply here if you have a question, or STOP to end these messages.",
+    "approval": "not submitted"
+  },
+  {
+    "name": "pay_on_due",
+    "name_at_meta": "leadlocker_pay_on_due_v1",
+    "category": "UTILITY",
+    "language": "en",
+    "document_header": false,
+    "body": "Hi {{1}}, the due date of invoice {{3}} from {{2}} for {{4}} is {{5}}. How to pay: {{6}}\nReply PAID if you have already paid, or STOP to end these messages.",
+    "approval": "not submitted"
+  },
+  {
+    "name": "pay_7d",
+    "name_at_meta": "leadlocker_pay_7d_v1",
+    "category": "UTILITY",
+    "language": "en",
+    "document_header": false,
+    "body": "Hi {{1}}, invoice {{3}} from {{2}} for {{4}} was due on {{5}} and is not marked as paid. How to pay: {{6}}\nPlease reply with your payment date, or PAID if you have already paid. Reply STOP to end these messages.",
+    "approval": "not submitted"
+  },
+  {
+    "name": "pay_15d",
+    "name_at_meta": "leadlocker_pay_15d_v1",
+    "category": "UTILITY",
+    "language": "en",
+    "document_header": false,
+    "body": "Hi {{1}}, invoice {{3}} from {{2}} for {{4}} is still open. It was due on {{5}}. How to pay: {{6}}\nThe accounts team needs a payment date. Please reply with a date, or PAID if you have already paid. Reply STOP to end these messages.",
+    "approval": "not submitted"
+  }
+]

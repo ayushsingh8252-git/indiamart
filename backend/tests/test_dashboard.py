@@ -77,7 +77,15 @@ async def test_numbers(seller):
         "replies": 1,
         "untouched": 2,
         "quotes": {"sent": 0, "chased": 0, "replied": 0, "won": 0},
-        "money": {"invoices": 0, "recovered": 0, "overdue": 0, "overdue_paid": 0},
+        "money": {
+            "invoices": 0,
+            "paid": 0,
+            "unpaid": 0,
+            "late": 0,
+            "recovered": 0,
+            "overdue": 0,
+            "overdue_paid": 0,
+        },
     }
 
 

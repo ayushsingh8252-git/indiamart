@@ -129,7 +129,7 @@ async def test_invoice_reminders_paid_recovered(invoiced, wa, ctx):
         f.due_at.astimezone(guards.IST).hour
         for f in await rows(Followup)
         if f.kind.startswith("pay")
-    } == {10}
+    } == {9}
     assert (await money(invoiced))["recovered"] == 0
     await send_step(ctx, "pay_before_due")
     assert names(wa.sent) == ["first_reply", "pay_before_due"]
@@ -179,11 +179,11 @@ def at(day, hour=12):
     ("due", "sent", "start", "now", "expected"),
     [
         (20, [], 5, at(5), {"pay_before_due": 19, "pay_on_due": 20, "pay_7d": 27, "pay_15d": 35}),
-        (6, [], 5, at(5, 9), {"pay_before_due": 5, "pay_on_due": 6, "pay_7d": 13, "pay_15d": 21}),
+        (6, [], 5, at(5, 8), {"pay_before_due": 5, "pay_on_due": 6, "pay_7d": 13, "pay_15d": 21}),
         (6, [], 5, at(5), {"pay_on_due": 6, "pay_7d": 13, "pay_15d": 21}),
         (1, [], 5, at(5), {"pay_7d": 8, "pay_15d": 16}),
         (1, [], 12, at(12), {"pay_7d": 13, "pay_15d": 21}),
-        (1, [], 30, at(30, 9), {"pay_7d": 30, "pay_15d": 38}),
+        (1, [], 30, at(30, 8), {"pay_7d": 30, "pay_15d": 38}),
         (1, ["pay_before_due", "pay_on_due"], 20, at(8), {"pay_7d": 20, "pay_15d": 28}),
         (1, ["pay_7d"], 10, at(9), {"pay_15d": 16}),
         (1, list(OFFSET), 25, at(20), {"pay_15d": 25}),
@@ -431,10 +431,12 @@ async def test_undo_paid(invoiced, wa, ctx):
     await send_step(ctx, "pay_7d")
     await answer(invoiced, ctx, "Paid")
     numbers = await money(invoiced)
-    assert numbers == {"invoices": 1, "recovered": 24780, "overdue": 0, "overdue_paid": 24780}
+    assert (numbers["invoices"], numbers["paid"], numbers["unpaid"]) == (1, 1, 0)
+    assert (numbers["recovered"], numbers["overdue"], numbers["overdue_paid"]) == (24780, 0, 24780)
     await on_invoice(invoiced, "unpaid")
     numbers = await money(invoiced)
-    assert numbers == {"invoices": 1, "recovered": 0, "overdue": 24780, "overdue_paid": 0}
+    assert (numbers["paid"], numbers["unpaid"], numbers["late"]) == (0, 1, 1)
+    assert (numbers["recovered"], numbers["overdue"], numbers["overdue_paid"]) == (0, 24780, 0)
     invoice = await the_invoice()
     assert (invoice.paid_at, invoice.paid_amount) == (None, None)
     assert "pay_15d" in await planned()

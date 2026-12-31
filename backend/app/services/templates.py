@@ -76,6 +76,15 @@ TEMPLATES = {
         "Hi {{1}}, the quote for {{2}} from {{3}} is waiting for your answer. "
         "A copy is attached. Reply YES to go ahead, or STOP to end these messages."
     ),
+    # {{4}} the date written on the quote
+    "quote_d7_valid": (
+        "Hi {{1}}, the quote for {{2}} from {{3}} is valid till {{4}}. "
+        "Reply YES to go ahead, or STOP to end these messages."
+    ),
+    "quote_d7_valid_pdf": (
+        "Hi {{1}}, the quote for {{2}} from {{3}} is valid till {{4}}. "
+        "A copy is attached. Reply YES to go ahead, or STOP to end these messages."
+    ),
     "quote_d14": (
         "Hi {{1}}, the quote for {{2}} from {{3}} will be closed now. "
         "Reply YES if you still need it, or STOP to end these messages."
@@ -105,7 +114,7 @@ TEMPLATES = {
     ),
 }
 # These carry the quote as a file, which needs a template of its own
-PDF_TEMPLATES = {"quote_d2_pdf", "quote_d7_pdf"}
+PDF_TEMPLATES = {"quote_d2_pdf", "quote_d7_pdf", "quote_d7_valid_pdf"}
 
 
 def meta_name(name: str) -> str:
@@ -116,6 +125,8 @@ def meta_name(name: str) -> str:
 def example_for(name: str) -> list[str]:
     if name in PAY_STEPS:
         return EXAMPLE_INVOICE
+    if name.startswith("quote_d7_valid"):
+        return [*EXAMPLE, "15 Jan 2027"]
     return [*EXAMPLE, EXAMPLE_PRICE] if name == "first_reply_price" else EXAMPLE
 
 

@@ -96,6 +96,14 @@ async function Recovered({ money }: { money: Numbers["money"] }) {
       <p className="text-muted-foreground">
         {t(money.invoices ? "numbers.recovered.how" : "numbers.recovered.none")}
       </p>
+      <Link
+        href="/payments"
+        className="inline-flex min-h-11 items-center font-medium text-primary underline"
+      >
+        {money.overdue > 0
+          ? t("numbers.late").replace("{amount}", rupees(money.overdue))
+          : t("nav.payments")}
+      </Link>
     </section>
   );
 }

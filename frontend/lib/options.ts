@@ -34,5 +34,10 @@ export const OUTCOMES = [
 ] as const;
 
 // What a seller can do with an invoice; the names are also the paths in the API
-export const INVOICE_ACTIONS = ["paid", "unpaid", "restart", "delete"] as const;
+export const INVOICE_ACTIONS = ["paid", "unpaid", "dispute", "restart", "delete"] as const;
+// Keep in step with `show` in backend/app/routes/quotes.py and invoices.py
+export const QUOTE_FILTERS = ["all", "waiting", "answered", "won", "lost"] as const;
+export type QuoteFilter = (typeof QUOTE_FILTERS)[number];
+export const INVOICE_FILTERS = ["all", "late", "unpaid", "paid", "disputed"] as const;
+export type InvoiceFilter = (typeof INVOICE_FILTERS)[number];
 export type InvoiceAction = (typeof INVOICE_ACTIONS)[number];

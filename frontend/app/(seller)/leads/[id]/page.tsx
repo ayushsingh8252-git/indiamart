@@ -1,9 +1,9 @@
-import { ArrowLeft, FileText } from "lucide-react";
+import { ArrowLeft, CircleCheck } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
 
-import { loseLead, sendNow, updateLead } from "@/app/actions";
+import { sendNow, updateLead } from "@/app/actions";
 import { ActionForm } from "@/components/action-form";
 import { Calls } from "@/components/calls";
 import { CallLink, WhatsAppLink } from "@/components/contact-links";
@@ -11,88 +11,13 @@ import { Invoices } from "@/components/invoices";
 import { Quotes } from "@/components/quotes";
 import { ScoreBadge, StatusLabel } from "@/components/lead-badges";
 import { Card } from "@/components/page";
-import { Field, Select } from "@/components/ui/field";
+import { LoseForm } from "@/components/lose-form";
+import { OneTapInvoice } from "@/components/one-tap-invoice";
+import { Reminders, Thread, withoutReplaced } from "@/components/story";
 import { getLead, type LeadDetail } from "@/lib/api";
 import { dateTime } from "@/lib/dates";
 import { getLang, getTranslator, type MessageKey } from "@/lib/i18n";
-import { LOST_REASONS, OUTCOMES } from "@/lib/options";
-import { cn } from "@/lib/utils";
-
-function reasonKey(reason: string): MessageKey {
-  return `reason.${OUTCOMES.find((known) => known === reason) ?? "failed"}`;
-}
-
-async function Thread({ messages }: { messages: LeadDetail["messages"] }) {
-  const [t, lang] = await Promise.all([getTranslator(), getLang()]);
-  if (!messages.length) return <p className="text-muted-foreground">{t("lead.thread.none")}</p>;
-  return (
-    <ol className="flex flex-col gap-3">
-      {messages.map(({ id, direction, body, has_pdf, sent_at }) => {
-        const ours = direction === "out";
-        return (
-          <li
-            key={id}
-            className={cn(
-              "max-w-[85%] rounded-lg p-3",
-              ours ? "self-end bg-primary/10" : "self-start bg-surface",
-            )}
-          >
-            <p className="font-medium">{t(ours ? "lead.from_you" : "lead.from_buyer")}</p>
-            <p className="break-words whitespace-pre-wrap">{body || t("lead.thread.media")}</p>
-            {has_pdf && (
-              <p className="mt-1 flex items-center gap-2 font-medium">
-                <FileText aria-hidden className="size-5 text-primary" />
-                {t("quote.attached")}
-              </p>
-            )}
-            <p className="mt-1 text-muted-foreground">{dateTime(sent_at, lang)}</p>
-          </li>
-        );
-      })}
-    </ol>
-  );
-}
-
-/** Payment reminders are planned again after each reply. Shows the cancelled ones only if nothing replaced them. */
-function withoutReplaced(followups: LeadDetail["followups"]) {
-  return followups.filter(
-    (f, i) =>
-      !f.invoice_id ||
-      f.status !== "cancelled" ||
-      !followups.some(
-        (other, j) =>
-          other.invoice_id === f.invoice_id &&
-          other.kind === f.kind &&
-          (other.status !== "cancelled" || j > i),
-      ),
-  );
-}
-
-async function Reminders({ followups }: { followups: LeadDetail["followups"] }) {
-  const [t, lang] = await Promise.all([getTranslator(), getLang()]);
-  if (!followups.length) {
-    return <p className="text-muted-foreground">{t("lead.reminders.none")}</p>;
-  }
-  return (
-    <ul className="flex flex-col divide-y divide-border">
-      {followups.map(({ kind, status, due_at, sent_at, cancelled_reason }, i) => (
-        <li key={i} className="py-3 first:pt-0 last:pb-0">
-          <div className="flex flex-wrap justify-between gap-x-4">
-            <span className="font-medium">{t(`kind.${kind}`)}</span>
-            <span>
-              {t(kind === "voice_call" && status === "sent" ? "followup.called" : `followup.${status}`)}
-            </span>
-          </div>
-          <p className="text-muted-foreground">
-            {cancelled_reason
-              ? t(reasonKey(kind === "voice_call" && status === "failed" ? "call_failed" : cancelled_reason))
-              : dateTime(sent_at ?? due_at, lang)}
-          </p>
-        </li>
-      ))}
-    </ul>
-  );
-}
+import { rupees } from "@/lib/utils";
 
 async function Actions({ lead }: { lead: LeadDetail }) {
   const t = await getTranslator();
@@ -131,21 +56,7 @@ async function Actions({ lead }: { lead: LeadDetail }) {
           <details className="rounded-lg border border-border px-4 py-1">
             <summary className="min-h-11 cursor-pointer py-2.5 font-medium">{t("lead.lost")}</summary>
             <div className="mt-2 mb-4">
-              <ActionForm action={loseLead} submit="lead.lost.save" variant="secondary">
-                {id}
-                <Field label={t("lead.lost.why")}>
-                  <Select name="reason" defaultValue="" required>
-                    <option value="" disabled>
-                      {t("field.category.choose")}
-                    </option>
-                    {LOST_REASONS.map((reason) => (
-                      <option key={reason} value={reason}>
-                        {t(`lost.${reason}`)}
-                      </option>
-                    ))}
-                  </Select>
-                </Field>
-              </ActionForm>
+              <LoseForm leadId={lead.id} />
             </div>
           </details>
         </div>
@@ -170,6 +81,8 @@ export default async function LeadPage({ params }: { params: Promise<{ id: strin
     params.then(({ id }) => getLead(id)),
   ]);
   if (!lead) notFound();
+  const recovered = lead.invoices.filter((invoice) => invoice.recovered);
+  const wonQuote = lead.quotes.find((quote) => quote.status === "won");
   const place = [lead.buyer_city, lead.buyer_state].filter(Boolean).join(", ");
 
   return (
@@ -188,6 +101,19 @@ export default async function LeadPage({ params }: { params: Promise<{ id: strin
         <StatusLabel status={lead.status} />
         {lead.is_repeat && <span className="text-muted-foreground">{t("lead.repeat")}</span>}
       </div>
+      {recovered.map((invoice) => (
+        <p
+          key={invoice.id}
+          className="flex gap-3 rounded-lg border-2 border-success bg-success/10 p-4 text-lg"
+        >
+          <CircleCheck aria-hidden className="size-6 shrink-0 text-success" />
+          <span>
+            <strong>{t("lead.recovered").replace("{amount}", rupees(invoice.amount))}</strong>{" "}
+            {invoice.paid_at &&
+              t("lead.recovered.on").replace("{date}", dateTime(invoice.paid_at, lang))}
+          </span>
+        </p>
+      ))}
       <Card>
         <h2 className="text-lg font-bold">{t("lead.requirement")}</h2>
         <p className="break-words whitespace-pre-wrap">
@@ -243,6 +169,9 @@ export default async function LeadPage({ params }: { params: Promise<{ id: strin
             <Actions lead={lead} />
           </Card>
           {/* Once the order is won, getting paid matters most */}
+          {wonQuote && lead.suggested_invoice?.amount && (
+            <OneTapInvoice quoteId={wonQuote.id} invoice={lead.suggested_invoice} />
+          )}
           {lead.status === "won" && <Invoices lead={lead} />}
           <Quotes lead={lead} />
           {lead.status !== "won" && <Invoices lead={lead} />}

@@ -1,3 +1,5 @@
+import Link from "next/link";
+
 import { addInvoice, changeInvoice, sendReminder } from "@/app/actions";
 import { ActionForm } from "@/components/action-form";
 import { Card } from "@/components/page";
@@ -10,7 +12,16 @@ import { cn, rupees } from "@/lib/utils";
 
 const summary = "min-h-11 cursor-pointer py-2.5 font-medium";
 
-async function InvoiceItem({ invoice, planned }: { invoice: Invoice; planned: boolean }) {
+/** `alone` is for the page about one invoice. */
+export async function InvoiceItem({
+  invoice,
+  planned,
+  alone,
+}: {
+  invoice: Invoice;
+  planned: boolean;
+  alone?: boolean;
+}) {
   const [t, lang] = await Promise.all([getTranslator(), getLang()]);
   const { status } = invoice;
   const overdue = status === "unpaid" && invoice.due_date < todayInIndia();
@@ -18,11 +29,12 @@ async function InvoiceItem({ invoice, planned }: { invoice: Invoice; planned: bo
   const button = (action: InvoiceAction, submit: MessageKey, variant?: "secondary") => (
     <ActionForm key={action} action={changeInvoice} submit={submit} variant={variant}>
       {id}
+      {alone && <input type="hidden" name="alone" value="1" />}
       <input type="hidden" name="do" value={action} />
     </ActionForm>
   );
   return (
-    <li className="flex flex-col gap-3 py-4 first:pt-0">
+    <div className="flex flex-col gap-3">
       <div>
         <div className="flex flex-wrap items-baseline justify-between gap-x-4">
           <span className="min-w-0 font-medium break-words">
@@ -75,11 +87,22 @@ async function InvoiceItem({ invoice, planned }: { invoice: Invoice; planned: bo
       )}
       {status !== "paid" && (
         <details>
-          <summary className={summary}>{t("invoice.mistake")}</summary>
-          <div className="mt-2">{button("delete", "invoice.delete", "secondary")}</div>
+          <summary className={summary}>{t("lead.more")}</summary>
+          <div className="mt-2 flex flex-col gap-3">
+            {status === "unpaid" && button("dispute", "invoice.dispute", "secondary")}
+            {button("delete", "invoice.delete", "secondary")}
+          </div>
         </details>
       )}
-    </li>
+      {!alone && (
+        <Link
+          href={`/payments/${invoice.id}`}
+          className="inline-flex min-h-11 items-center self-start font-medium text-primary underline"
+        >
+          {t("invoice.story")}
+        </Link>
+      )}
+    </div>
   );
 }
 
@@ -99,7 +122,9 @@ export async function Invoices({ lead }: { lead: LeadDetail }) {
         {invoices.length > 0 && (
           <ul className="flex flex-col divide-y divide-border">
             {invoices.map((invoice) => (
-              <InvoiceItem key={invoice.id} invoice={invoice} planned={planned.has(invoice.id)} />
+              <li key={invoice.id} className="py-4 first:pt-0">
+                <InvoiceItem invoice={invoice} planned={planned.has(invoice.id)} />
+              </li>
             ))}
           </ul>
         )}

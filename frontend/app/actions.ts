@@ -42,6 +42,10 @@ const ERRORS: Record<string, MessageKey> = {
   invoice_number: "error.invoice_number",
   due_date: "error.due_date",
   payment_link: "error.payment_link",
+  valid_until: "error.valid_until",
+  quote_answered: "error.quote_answered",
+  quote_replaced: "error.quote_replaced",
+  invoice_exists_already: "error.invoice_exists_already",
 };
 
 type Result = { response: Response; error?: undefined } | { error: MessageKey };
@@ -212,12 +216,28 @@ function readAmount(form: FormData): number | null {
   return Number.isInteger(amount) ? amount : null;
 }
 
+const QUOTE_ACTIONS = ["won", "invoice", "delete"] as const;
+
+export async function changeQuote(_: FormState, form: FormData): Promise<FormState> {
+  const id = String(form.get("id"));
+  const action = QUOTE_ACTIONS.find((a) => a === form.get("do"));
+  if (!UUID.test(id) || !action) return { error: "error.no_such_lead" };
+  const result = await send(`/quotes/${id}/${action}`);
+  revalidatePath("/", "layout");
+  if (result.error !== undefined) return { error: result.error };
+  if (action === "delete") redirect("/quotes");
+  return {};
+}
+
 export async function setQuoteAmount(_: FormState, form: FormData): Promise<FormState> {
   const id = String(form.get("id"));
   if (!UUID.test(id)) return { error: "error.no_such_lead" };
   const amount = readAmount(form);
   if (amount === null) return { error: "error.amount" };
-  const { error } = await send(`/quotes/${id}/amount`, { amount });
+  const { error } = await send(`/quotes/${id}/amount`, {
+    amount,
+    valid_until: form.get("valid_until") || null,
+  });
   revalidatePath("/", "layout");
   return error ? { error } : { notice: "quote.saved" };
 }
@@ -249,6 +269,8 @@ export async function changeInvoice(_: FormState, form: FormData): Promise<FormS
   if (!UUID.test(id) || !action) return { error: "error.no_such_invoice" };
   const { error } = await send(`/invoices/${id}/${action}`);
   revalidatePath("/", "layout");
+  // The page of a deleted invoice is gone
+  if (!error && action === "delete" && form.get("alone")) redirect("/payments");
   return { error };
 }
 

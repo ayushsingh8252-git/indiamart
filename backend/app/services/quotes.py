@@ -1,5 +1,6 @@
 """Records a quote the seller has sent, and plans its reminders."""
 
+from datetime import date
 from uuid import UUID
 
 from sqlalchemy import String, cast, func, select, update
@@ -27,7 +28,12 @@ def was_answered():
 
 
 async def add_quote(
-    db: AsyncSession, lead: Lead, amount: int | None, number: str | None, pdf_url: str | None
+    db: AsyncSession,
+    lead: Lead,
+    amount: int | None,
+    number: str | None,
+    pdf_url: str | None,
+    valid_until: date | None = None,
 ) -> Quote:
     """Call with the lead locked. A new quote takes the place of an earlier one."""
     ids = {"seller_id": lead.seller_id, "lead_id": lead.id}
@@ -37,7 +43,8 @@ async def add_quote(
         .where(Quote.lead_id == lead.id, Quote.status.in_(OPEN))
         .values(status="lost", lost_reason=REPLACED)
     )
-    quote = Quote(**ids, amount=amount, quote_number=number, pdf_url=pdf_url)
+    details = {"quote_number": number, "pdf_url": pdf_url, "valid_until": valid_until}
+    quote = Quote(**ids, amount=amount, **details)
     db.add(quote)
     await db.flush()
     lead.status = "quote_sent"
@@ -86,11 +93,15 @@ def _current(lead_id: UUID):
 
 
 async def win_quote(db: AsyncSession, lead_id: UUID) -> None:
-    await db.execute(
+    won = await db.execute(
         update(Quote)
-        .where(*_current(lead_id))
+        .where(*_current(lead_id), Quote.status != "won")
         .values(status="won", won_at=func.now(), lost_reason=None)
+        .returning(Quote.id, Quote.seller_id)
     )
+    for quote_id, seller_id in won.all():
+        payload = {"quote_id": str(quote_id)}
+        db.add(Event(seller_id=seller_id, lead_id=lead_id, type="quote_won", payload=payload))
 
 
 async def reopen_quote(db: AsyncSession, lead_id: UUID) -> None:

@@ -2,7 +2,7 @@
 
 Helps IndiaMART sellers reply to every lead and chase every quote and payment on WhatsApp.
 
-**Status: Phase 9, plus the simple experience.** Sellers start on a "Today" page that lists who to call and which payments to check, and says whether everything is working. If a good lead does not answer on WhatsApp, an AI assistant can phone the buyer once and note the quantity, city, date, budget and type of order. Calls are simulated: nobody is phoned, and they are off for every seller until allowed. Sellers add invoices, and LeadLocker reminds the buyer 1 day before the due date, on the day, and 7 and 15 days after. It reads answers such as "paid" or "will pay on Monday", and shows the rupees recovered. Sellers also add the quotes they send, by PDF or by hand, and LeadLocker reminds the buyer on days 2, 4, 7 and 14. Sellers see their numbers and leads on a dashboard, and can act on each lead. Each new lead gets a quality score (hot, warm or cold, with a reason), a first WhatsApp reply, and reminders on days 1, 3 and 7. Any answer from the buyer cancels the reminders and alerts the seller. Locally, WhatsApp is simulated.
+**Status: Phase 9, plus the simple experience and the Quotes and Payments pages.** Sellers start on a "Today" page that lists who to call and which payments to check, and says whether everything is working. If a good lead does not answer on WhatsApp, an AI assistant can phone the buyer once and note the quantity, city, date, budget and type of order. Calls are simulated: nobody is phoned, and they are off for every seller until allowed. Sellers add invoices, and LeadLocker reminds the buyer 1 day before the due date, on the day, and 7 and 15 days after. It reads answers such as "paid" or "will pay on Monday", and shows the rupees recovered. Sellers also add the quotes they send, by PDF or by hand, and LeadLocker reminds the buyer on days 2, 4, 7 and 14. Sellers see their numbers and leads on a dashboard, and can act on each lead. Each new lead gets a quality score (hot, warm or cold, with a reason), a first WhatsApp reply, and reminders on days 1, 3 and 7. Any answer from the buyer cancels the reminders and alerts the seller. Locally, WhatsApp is simulated.
 
 ## Run it
 
@@ -49,6 +49,8 @@ docker compose exec api python -m app.dev_reply +9155501001XX "Payment done"
 ```
 
 The invoice turns to "Paid" and "₹ recovered this month" goes up. "will pay in 10 days" moves the reminders, and "goods were damaged" stops them.
+
+Under "Payments", a won quote without an invoice needs one tap to start the reminders.
 
 ## Try an AI call
 

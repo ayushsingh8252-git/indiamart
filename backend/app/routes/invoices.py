@@ -1,29 +1,41 @@
 """Invoices: adding one, and what a seller can do with it."""
 
-from datetime import date, timedelta
-from typing import Annotated
+from datetime import date, datetime, timedelta
+from typing import Annotated, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Request
-from pydantic import AfterValidator, BaseModel, Field, StringConstraints
-from sqlalchemy import select
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints
+from sqlalchemy import and_, case, func, select
 
 from app.deps import CurrentSeller, Db
-from app.models import Followup, Invoice
-from app.routes.leads import OwnLead
+from app.models import Followup, Invoice, InvoiceIntent, Lead, Quote
+from app.routes.leads import (
+    PAGE_SIZE,
+    InvoiceOut,
+    LeadBrief,
+    OwnLead,
+    followups_of,
+    invoice_out,
+    near,
+    thread_of,
+)
 from app.services import guards
-from app.services.invoices import add_invoice, log, mark_paid, mark_unpaid, schedule_reminders
+from app.services.invoices import (
+    add_invoice,
+    log,
+    mark_disputed,
+    mark_paid,
+    mark_unpaid,
+    schedule_reminders,
+    suggest_invoice,
+    was_recovered,
+)
 from app.services.outbound import deliver, lock_lead
 from app.services.quote_pdf import MAX_AMOUNT
+from app.services.quotes import REPLACED
 
 router = APIRouter()
-
-
-def near(day: date) -> date:
-    """Catches a wrong year."""
-    if abs(day - guards.now_in_india().date()) > timedelta(days=366):
-        raise ValueError("too far away")
-    return day
 
 
 Text = StringConstraints(
@@ -81,6 +93,16 @@ async def unpaid(invoice: OwnInvoice, db: Db) -> None:
     await db.commit()
 
 
+@router.post("/invoices/{invoice_id}/dispute", status_code=204)
+async def dispute(invoice: OwnInvoice, db: Db) -> None:
+    """The buyer told the seller about a problem. Reminders stop until it is settled."""
+    if invoice.status == "paid":
+        raise HTTPException(409, "invoice_paid")
+    if invoice.status == "unpaid":
+        await mark_disputed(db, invoice, "seller")
+    await db.commit()
+
+
 @router.post("/invoices/{invoice_id}/restart", status_code=204)
 async def restart(invoice: OwnInvoice, db: Db) -> None:
     """After a reply has stopped the reminders."""
@@ -117,3 +139,122 @@ async def send_now(invoice: OwnInvoice, db: Db, request: Request) -> dict[str, s
     state = request.app.state
     result = await deliver(state.sessionmaker, state.whatsapp, followup_id, manual=True)
     return {"outcome": result.outcome}
+
+
+class InvoiceRow(InvoiceOut):
+    lead: LeadBrief
+    days_late: int
+    next_reminder: datetime | None
+
+
+class IntentOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    raw_reply: str | None
+    intent: str
+    promise_date: date | None
+    parsed_at: datetime
+
+
+def days_late(invoice: Invoice) -> int:
+    late = (guards.now_in_india().date() - invoice.due_date).days
+    return max(late, 0) if invoice.status != "paid" else 0
+
+
+@router.get("/invoices")
+async def list_invoices(
+    seller: CurrentSeller,
+    db: Db,
+    show: Literal["all", "unpaid", "late", "paid", "disputed"] = "all",
+    page: Annotated[int, Query(ge=1, le=10_000)] = 1,
+) -> dict:
+    """The most overdue first; paid ones at the end."""
+    where = [Invoice.seller_id == seller.id]
+    if show == "late":
+        where += [Invoice.status != "paid", Invoice.due_date < guards.now_in_india().date()]
+    elif show != "all":
+        where.append(Invoice.status == show)
+    soonest = (
+        select(func.min(Followup.due_at))
+        .where(and_(Followup.invoice_id == Invoice.id, Followup.status == "scheduled"))
+        .scalar_subquery()
+    )
+    paid = Invoice.status == "paid"
+    found = await db.execute(
+        select(Invoice, Lead, was_recovered(), soonest)
+        .join(Lead, Lead.id == Invoice.lead_id)
+        .where(*where)
+        .order_by(
+            paid,
+            Invoice.paid_at.desc().nulls_last(),
+            case((~paid, Invoice.due_date)),
+            Invoice.id,
+        )
+        .limit(PAGE_SIZE)
+        .offset((page - 1) * PAGE_SIZE)
+    )
+    rows = [
+        InvoiceRow(
+            **invoice_out(invoice, recovered).model_dump(),
+            lead=LeadBrief.model_validate(lead),
+            days_late=days_late(invoice),
+            next_reminder=due,
+        )
+        for invoice, lead, recovered, due in found
+    ]
+    total = await db.scalar(select(func.count()).select_from(Invoice).where(*where))
+    return {"invoices": rows, "total": total, "pages": max(1, -(-total // PAGE_SIZE))}
+
+
+@router.get("/invoices/suggested")
+async def suggested(seller: CurrentSeller, db: Db) -> list[dict]:
+    """Won quotes without an invoice, newest first: one tap starts the reminders."""
+    has_invoice = select(Invoice.id).where(Invoice.lead_id == Quote.lead_id)
+    found = await db.execute(
+        select(Quote, Lead)
+        .join(Lead, Lead.id == Quote.lead_id)
+        .where(
+            Quote.seller_id == seller.id,
+            Quote.status == "won",
+            Quote.lost_reason.is_distinct_from(REPLACED),
+            Quote.won_at > func.now() - timedelta(days=60),
+            ~has_invoice.exists(),
+        )
+        .order_by(Quote.won_at.desc())
+        .limit(10)
+    )
+    return [
+        {
+            "quote_id": quote.id,
+            "lead": LeadBrief.model_validate(lead),
+            "invoice": await suggest_invoice(db, quote),
+        }
+        for quote, lead in found.all()
+    ]
+
+
+@router.get("/invoices/{invoice_id}")
+async def invoice_detail(invoice_id: UUID, seller: CurrentSeller, db: Db) -> dict:
+    row = (
+        await db.execute(
+            select(Invoice, was_recovered()).where(
+                Invoice.id == invoice_id, Invoice.seller_id == seller.id
+            )
+        )
+    ).one_or_none()
+    if row is None:
+        raise HTTPException(404, "no_such_invoice")
+    invoice, recovered = row
+    intents = await db.scalars(
+        select(InvoiceIntent)
+        .where(InvoiceIntent.invoice_id == invoice.id)
+        .order_by(InvoiceIntent.parsed_at.desc())
+    )
+    return {
+        "invoice": invoice_out(invoice, recovered),
+        "days_late": days_late(invoice),
+        "lead": LeadBrief.model_validate(await db.get(Lead, invoice.lead_id)),
+        "followups": await followups_of(db, Followup.invoice_id == invoice.id),
+        "messages": await thread_of(db, invoice.lead_id),
+        "answers": [IntentOut.model_validate(i) for i in intents],
+    }

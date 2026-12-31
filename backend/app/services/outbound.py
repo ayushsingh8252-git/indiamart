@@ -33,6 +33,7 @@ from app.services.catalogue import find_price
 from app.services.templates import (
     PDF_TEMPLATES,
     account_for,
+    indian_date,
     invoice_values,
     meta_name,
     render,
@@ -142,6 +143,10 @@ async def quote_document(quote: Quote) -> Document | None:
     return Document(f"Quote-{number}.pdf" if number else "Quote.pdf", data)
 
 
+def still_valid(quote: Quote) -> bool:
+    return quote.valid_until is not None and quote.valid_until >= guards.now_in_india().date()
+
+
 class Delivery(NamedTuple):
     outcome: str  # sent | failed | waiting | skipped, or the reason it was blocked
     expired_seller: UUID | None = None  # set if this seller's WhatsApp access has expired
@@ -191,13 +196,22 @@ async def deliver(
         invoice = await db.get(Invoice, followup.invoice_id) if followup.invoice_id else None
         if invoice:
             values = invoice_values(lead, seller, invoice)
-        document = pdf_url = None
+        if quote and name == "quote_d7" and still_valid(quote):
+            with_date = await db.get(WaTemplate, (seller.id, "quote_d7_valid"))
+            if with_date and with_date.status == "APPROVED":
+                name, template = "quote_d7_valid", with_date
+                values.append(indian_date(quote.valid_until))
+        document = pdf_url = no_pdf = None
         if quote and f"{name}_pdf" in PDF_TEMPLATES:
             with_pdf = await db.get(WaTemplate, (seller.id, f"{name}_pdf"))
             if with_pdf and with_pdf.status == "APPROVED":
                 document = await quote_document(quote)
             if document:
                 name, template, pdf_url = f"{name}_pdf", with_pdf, quote.pdf_url
+            else:
+                approved = with_pdf and with_pdf.status == "APPROVED"
+                no_pdf = "file_missing" if approved else "text_not_approved"
+                no_pdf = no_pdf if quote.pdf_url else "no_pdf_given"
         account = account_for(seller)
         ids = {"seller_id": seller.id, "lead_id": lead.id}
 
@@ -287,6 +301,9 @@ async def deliver(
             payload = {"kind": followup.kind, "category": category}
             payload |= {"followup_id": str(followup.id), "message_id": str(message.id)}
             db.add(Event(**ids, type="wa_sent", payload=payload))
+            if no_pdf:
+                payload = {"quote_id": str(followup.quote_id), "reason": no_pdf}
+                db.add(Event(**ids, type="attachment_missing", payload=payload))
             if followup.kind == "first_reply":
                 await schedule_chases(db, lead, followup)
             if followup.kind == "chase_d1":

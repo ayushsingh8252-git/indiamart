@@ -21,6 +21,7 @@ from app.models import (
     Event,
     Followup,
     Invoice,
+    InvoiceIntent,
     Lead,
     Message,
     Quote,
@@ -102,10 +103,10 @@ def in_call_hours(at: datetime) -> datetime:
 
 
 async def add_demo_quotes(db, seller: Seller, leads: list[Lead], folder, now) -> None:
-    """Quotes for buyers who replied: two waiting, two answered, one won."""
+    """Quotes for buyers who replied: two waiting, two answered, two won."""
     (folder / str(seller.id)).mkdir(parents=True, exist_ok=True)
     for i, (lead, state) in enumerate(
-        zip(leads, ("won", "replied", "replied", "sent", "sent"), strict=False)
+        zip(leads, ("won", "replied", "replied", "sent", "sent", "won"), strict=False)
     ):
         ids = {"lead_id": lead.id, "seller_id": seller.id}
         amount, number = 18_500 + i * 7_250, f"DC-{101 + i}"
@@ -126,6 +127,7 @@ async def add_demo_quotes(db, seller: Seller, leads: list[Lead], folder, now) ->
             pdf_url=pdf_url,
             status=state,
             sent_at=sent_at,
+            valid_until=(sent_at + timedelta(days=30)).date(),
             won_at=answered_at if state == "won" else None,
         )
         db.add(quote)
@@ -155,6 +157,8 @@ async def add_demo_quotes(db, seller: Seller, leads: list[Lead], folder, now) ->
             db.add(Event(**ids, type="quote_replied", payload=payload, created_at=answered_at))
             received = {"type": "text", "stop": False, "to_quote": True}
             db.add(Event(**ids, type="wa_received", payload=received, created_at=answered_at))
+            if state == "won":  # the seller has marked it, so nothing is left to do
+                db.add(Event(**ids, type="lead_won", payload={}, created_at=answered_at))
 
 
 async def add_demo_invoices(db, seller: Seller, leads: list[Lead], now, month) -> None:
@@ -201,6 +205,15 @@ async def add_demo_invoices(db, seller: Seller, leads: list[Lead], now, month) -
             db.add(Message(**ids, **message, sent_at=paid_at))
             payload = {"invoice_id": str(invoice.id), "source": "buyer"}
             db.add(Event(**ids, type="payment_received", payload=payload, created_at=paid_at))
+            db.add(
+                InvoiceIntent(
+                    **ids,
+                    invoice_id=invoice.id,
+                    raw_reply="Payment done",
+                    intent="paid",
+                    parsed_at=paid_at,
+                )
+            )
             payload = {"event_id": 0, "intent": "paid", "invoices": [str(invoice.id)]}
             payload |= {"promised": None, "tell": True}
             db.add(Event(**ids, type="payment_reply", payload=payload, created_at=paid_at))
@@ -384,7 +397,7 @@ async def main() -> None:
                         sent_at=replied,
                     )
                 )
-        await add_demo_quotes(db, seller, answered, settings.uploads_dir, now)
+        await add_demo_quotes(db, seller, [*answered[:5], answered[7]], settings.uploads_dir, now)
         await add_demo_invoices(db, seller, [answered[0], *answered[5:7]], now, month)
         if len(silent) > 1:  # not on the first two days of a month
             await add_demo_calls(db, seller, silent[-2:], now)

@@ -6,9 +6,11 @@ in a separate process with limits and without our secrets: python -m app.service
 """
 
 import asyncio
+import calendar
 import json
 import re
 import sys
+from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 from typing import NamedTuple
@@ -31,6 +33,12 @@ _LABELS = [
 _NOT_THE_TOTAL = re.compile(r"\b(?:sub\s*-?\s*total|before\s+tax|taxable|in\s+words)\b", re.I)
 # Like the sending rules, this also accepts the demo numbers, which start with 55501
 _PHONE = re.compile(r"(?<!\d)(?=(?:\+?91[ -]?|0)?((?:[6-9]|55501)(?:[ -]?\d){5,9})(?!\d))")
+_VALID = re.compile(
+    r"\bvalid(?:ity)?(?:\s+(?:date|period))?\s*(?:is\s+)?"
+    r"(?:till|until|untill|up\s*to|through|thru|date)?\s*[:.-]*\s*(?=[a-z]{0,9}\.?\s*\d)",
+    re.IGNORECASE,
+)
+_MONTHS = {name.lower(): i for i, name in enumerate(calendar.month_abbr) if name}
 _NUMBER = re.compile(
     r"\b(?:quotation|quote|qtn|estimate|proforma(?:\s+invoice)?)\s*(?:(?:no|number|ref)\b|#)"
     r"[ .:#-]*([A-Z0-9][A-Z0-9/_-]{0,30})",
@@ -42,6 +50,7 @@ class QuotePdf(NamedTuple):
     amount: int | None = None
     number: str | None = None
     phones: list[str] = []
+    valid_until: str | None = None  # as 2027-01-15
 
 
 def to_rupees(text: str) -> int | None:
@@ -85,6 +94,35 @@ def find_number(text: str) -> str | None:
     return found.pop() if len(found) == 1 else None
 
 
+def read_day(text: str) -> date | None:
+    """Indian order: the day comes first when the month is a number."""
+    if m := re.match(r"(\d{1,2})\s*[/.-]\s*(\d{1,2})\s*[/.-]\s*(\d{4}|\d{2})(?!\d)", text):
+        day, month, year = map(int, m.groups())
+    elif m := re.match(r"(\d{4})-(\d{2})-(\d{2})(?!\d)", text):
+        year, month, day = map(int, m.groups())
+    elif m := re.match(
+        r"(\d{1,2})(?:st|nd|rd|th)?[ -]*([a-z]{3})[a-z]*\.?[ ,-]*(\d{4}|\d{2})(?!\d)", text, re.I
+    ):
+        day, month, year = int(m[1]), _MONTHS.get(m[2].lower(), 0), int(m[3])
+    elif m := re.match(
+        r"([a-z]{3})[a-z]*\.? *(\d{1,2})(?:st|nd|rd|th)?[ ,]+(\d{4})(?!\d)", text, re.I
+    ):
+        day, month, year = int(m[2]), _MONTHS.get(m[1].lower(), 0), int(m[3])
+    else:
+        return None
+    try:
+        return date(year + 2000 if year < 100 else year, month, day)
+    except ValueError:
+        return None
+
+
+def find_validity(text: str) -> str | None:
+    """Only a written date. "Valid for 15 days" does not say from when."""
+    found = {read_day(text[m.end() :]) for m in _VALID.finditer(text)}
+    day = found.pop() if len(found) == 1 else None
+    return day.isoformat() if day else None
+
+
 def find_phones(text: str) -> list[str]:
     digits = (re.sub(r"\D", "", m[1]) for m in _PHONE.finditer(text))
     return list(dict.fromkeys("+91" + d for d in digits if len(d) == 10))[:200]
@@ -103,10 +141,12 @@ def read_file(path: str) -> QuotePdf:
             print(type(exc).__name__, file=sys.stderr)
     amounts = (find_amount(t) for t in texts)
     numbers = (find_number(t) for t in texts)
+    dates = (find_validity(t) for t in texts)
     return QuotePdf(
         next((a for a in amounts if a), None),
         next((n for n in numbers if n), None),
         find_phones("\n".join(texts)),
+        next((d for d in dates if d), None),
     )
 
 

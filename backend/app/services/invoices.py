@@ -9,14 +9,20 @@ from app.models import Event, Followup, Invoice, Lead, Quote
 from app.services import guards
 from app.services.guards import IST, PAY_STEPS
 from app.services.outbound import cancel_followups
-from app.services.quotes import win_quote
+from app.services.quotes import REPLACED, win_quote
 
-SEND_AT = time(10, tzinfo=IST)
+SEND_AT = time(9, tzinfo=IST)
+PAY_WITHIN = timedelta(days=15)  # suggested for a new invoice
 COUNTS_FOR = timedelta(days=30)  # paid within this time after our first reminder = recovered
 
 
-def plan(due: date, sent: set[str], start: date, now: datetime) -> dict[str, datetime]:
-    """When each reminder that has not been sent goes out. None goes out before `start`."""
+def plan(
+    due: date, sent: set[str], start: date, now: datetime, promised: bool = False
+) -> dict[str, datetime]:
+    """When each reminder that has not been sent goes out. None goes out before `start`.
+
+    `promised` means the buyer named the day before `start`, so the next one goes out right then.
+    """
 
     def slot(day: date) -> datetime:
         return datetime.combine(day, SEND_AT)
@@ -32,7 +38,7 @@ def plan(due: date, sent: set[str], start: date, now: datetime) -> dict[str, dat
             if day >= first:
                 planned[kind] = slot(day)
             continue
-        day = max(day, first)
+        day = first if promised and not previous and first > due else max(day, first)
         if previous:
             day = max(day, previous + timedelta(days=8))
         planned[kind], previous = slot(day), day
@@ -48,7 +54,9 @@ async def cancel_reminders(db: AsyncSession, invoice: Invoice, reason: str) -> N
     )
 
 
-async def schedule_reminders(db: AsyncSession, invoice: Invoice, start: date | None = None) -> None:
+async def schedule_reminders(
+    db: AsyncSession, invoice: Invoice, start: date | None = None, promised: bool = False
+) -> None:
     """Call with the lead locked. Replaces what was planned."""
     await cancel_reminders(db, invoice, "rescheduled")
     now = guards.now_in_india()
@@ -58,7 +66,8 @@ async def schedule_reminders(db: AsyncSession, invoice: Invoice, start: date | N
         )
     )
     ids = {"seller_id": invoice.seller_id, "lead_id": invoice.lead_id}
-    for kind, due_at in plan(invoice.due_date, set(sent), start or now.date(), now).items():
+    planned = plan(invoice.due_date, set(sent), start or now.date(), now, promised)
+    for kind, due_at in planned.items():
         # created_at is the planned time here; see guards.waited
         db.add(Followup(**ids, invoice_id=invoice.id, kind=kind, due_at=due_at, created_at=due_at))
         db.add(Event(**ids, type="followup_scheduled", payload={"kind": kind}))
@@ -90,6 +99,30 @@ async def add_invoice(db: AsyncSession, lead: Lead, **details) -> Invoice:
     return invoice
 
 
+async def suggest_invoice(db: AsyncSession, quote: Quote) -> dict | None:
+    """For a won quote that has no invoice yet, so that one tap is enough."""
+    if quote.status != "won" or quote.lost_reason == REPLACED:
+        return None
+    if await db.scalar(select(select(Invoice.id).where(Invoice.lead_id == quote.lead_id).exists())):
+        return None
+    taken = set(
+        await db.scalars(select(Invoice.invoice_number).where(Invoice.seller_id == quote.seller_id))
+    )
+    number = f"INV-{quote.quote_number or len(taken) + 1}"[:36]
+    choices = (f"{number}-{i}" if i > 1 else number for i in range(1, len(taken) + 2))
+    return {
+        "invoice_number": next(n for n in choices if n not in taken),
+        "amount": quote.amount,
+        "due_date": guards.now_in_india().date() + PAY_WITHIN,
+    }
+
+
+async def mark_disputed(db: AsyncSession, invoice: Invoice, source: str) -> None:
+    invoice.status = "disputed"
+    await cancel_reminders(db, invoice, "disputed")
+    log(db, invoice, "invoice_disputed", source=source)
+
+
 async def mark_paid(db: AsyncSession, invoice: Invoice, source: str) -> None:
     invoice.status = "paid"
     invoice.paid_at = func.now()
@@ -106,18 +139,26 @@ async def mark_unpaid(db: AsyncSession, invoice: Invoice) -> None:
     await schedule_reminders(db, invoice, guards.now_in_india().date() + timedelta(days=1))
 
 
-async def money(db: AsyncSession, seller_id, month: datetime) -> dict[str, int]:
-    """Rupees for the dashboard. "Recovered" needs a reminder from us first."""
+def was_recovered():
+    """Paid within 30 days after a reminder from us went out."""
     first_reminder = (
         select(func.min(Followup.sent_at))
         .where(Followup.invoice_id == Invoice.id, Followup.status == "sent")
         .correlate(Invoice)
         .scalar_subquery()
     )
+    return and_(
+        Invoice.status == "paid",
+        Invoice.paid_at.between(first_reminder, first_reminder + COUNTS_FOR),
+    )
+
+
+async def money(db: AsyncSession, seller_id, month: datetime) -> dict[str, int]:
+    """Rupees and counts for the dashboard."""
     today = guards.now_in_india().date()
     paid = and_(Invoice.status == "paid", Invoice.paid_at >= month)
     paid_day = func.date(func.timezone("Asia/Kolkata", Invoice.paid_at))
-    recovered = and_(paid, Invoice.paid_at.between(first_reminder, first_reminder + COUNTS_FOR))
+    recovered = and_(paid, was_recovered())
     overdue = and_(Invoice.status != "paid", Invoice.due_date < today)
 
     def total(condition):
@@ -127,6 +168,9 @@ async def money(db: AsyncSession, seller_id, month: datetime) -> dict[str, int]:
         await db.execute(
             select(
                 func.count().label("invoices"),
+                func.count().filter(Invoice.status == "paid").label("paid"),
+                func.count().filter(Invoice.status != "paid").label("unpaid"),
+                func.count().filter(overdue).label("late"),
                 total(recovered).label("recovered"),
                 total(overdue).label("overdue"),
                 total(and_(paid, paid_day > Invoice.due_date)).label("overdue_paid"),
