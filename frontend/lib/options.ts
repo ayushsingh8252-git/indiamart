@@ -15,3 +15,15 @@ export const STATES = [
 
 export const STEPS = ["im", "wa", "catalogue"] as const;
 export type Step = (typeof STEPS)[number];
+
+// Keep in step with LostIn in backend/app/routes/leads.py
+export const LOST_REASONS = [
+  "price", "no_answer", "bought_elsewhere", "not_serious", "other",
+] as const;
+
+// Why a message was not sent. Keep in step with backend/app/services/guards.py
+export const OUTCOMES = [
+  "buyer_replied", "lead_spam", "lead_closed", "lead_paused", "seller_paused",
+  "not_an_indian_mobile", "buyer_opted_out", "whatsapp_not_connected", "template_not_approved",
+  "too_soon", "hourly_limit", "budget_hit", "undeliverable", "waiting", "skipped", "failed",
+] as const;

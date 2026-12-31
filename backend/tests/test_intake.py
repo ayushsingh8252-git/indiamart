@@ -10,7 +10,7 @@ from sqlalchemy import func, select, update
 
 from app.db import make_engine, make_sessionmaker
 from app.main import HideWebhookSecret, app
-from app.models import Event, Lead, WebhookInbox
+from app.models import Event, Lead, Message, WebhookInbox
 from app.services.llm import Llm
 from app.worker import (
     delete_old_raw_leads,
@@ -66,8 +66,13 @@ async def url(seller):
 
 
 async def rows(model):
+    """Oldest first. Without an order the database may return updated rows in any order."""
+    times = ("received_at", "sent_at" if model is Message else "created_at")
+    oldest = [getattr(model, name) for name in times if hasattr(model, name)]
     async with app.state.sessionmaker() as db:
-        return (await db.scalars(select(model))).all()
+        return (
+            await db.scalars(select(model).order_by(*([model.id] if model is Event else oldest)))
+        ).all()
 
 
 async def run_jobs(ctx):
@@ -104,7 +109,7 @@ async def test_push_becomes_a_lead(seller, url, ctx):
     logged = json.dumps(event.payload)
     for private in ("Prabhat", "9999999999", "prabhat@example.com", "caustic"):
         assert private not in logged
-    assert (await seller.get("/me")).json()["leads_received"] == 1
+    assert (await seller.get("/dashboard")).json()["received"] == 1
 
 
 async def test_same_lead_is_stored_once(seller, url, ctx):

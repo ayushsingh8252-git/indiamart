@@ -3,6 +3,7 @@
 import asyncio
 import os
 import subprocess
+from datetime import datetime
 
 import asyncpg
 import httpx
@@ -24,6 +25,7 @@ os.environ["META_APP_SECRET"] = "test-app-secret"
 os.environ["META_VERIFY_TOKEN"] = "test-verify-token"
 
 from app.main import app  # noqa: E402  must see the variables above
+from app.services import guards  # noqa: E402
 
 SIGNUP = {
     "email": "Asha@Example.com",
@@ -45,6 +47,18 @@ def database():
 
     asyncio.run(recreate())
     subprocess.run(["alembic", "upgrade", "head"], check=True)
+
+
+@pytest.fixture(autouse=True)
+def noon(monkeypatch):
+    """Reminders wait at night, so tests must not depend on when they run."""
+    clock = {"hour": 12}
+
+    def now():
+        return datetime.now(guards.IST).replace(hour=clock["hour"], minute=0)
+
+    monkeypatch.setattr(guards, "now_in_india", now)
+    return clock
 
 
 @pytest.fixture

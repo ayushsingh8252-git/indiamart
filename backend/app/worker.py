@@ -92,9 +92,9 @@ async def queue_unscored_leads(ctx: dict) -> None:
 
 
 async def send_followup(ctx: dict, followup_id: str) -> None:
-    expired = await deliver(ctx["sessionmaker"], ctx["whatsapp"], UUID(followup_id))
-    if expired:
-        await alert_whatsapp_expired(channels(ctx), expired)
+    result = await deliver(ctx["sessionmaker"], ctx["whatsapp"], UUID(followup_id))
+    if result.expired_seller:
+        await alert_whatsapp_expired(channels(ctx), result.expired_seller)
 
 
 def channels(ctx: dict) -> Channels:

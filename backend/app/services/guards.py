@@ -37,6 +37,9 @@ CHASES = {
     "chase_d7": timedelta(days=7),
 }
 CHASE_GAP = timedelta(hours=12)
+MANUAL_GAP = timedelta(hours=1)  # when the seller presses "send now"
+# Reminders go out in these hours, Indian time. First replies go out at any hour
+REMINDER_HOURS = range(9, 20)
 
 
 class Block(NamedTuple):
@@ -54,6 +57,19 @@ def waited(followup: Followup) -> timedelta:
     return datetime.now(UTC) - planned
 
 
+def now_in_india() -> datetime:
+    return datetime.now(IST)
+
+
+def until_reminder_hours() -> timedelta | None:
+    """How long until reminders may be sent, or None if they may be sent now."""
+    now = now_in_india()
+    if now.hour in REMINDER_HOURS:
+        return None
+    opening = now.replace(hour=REMINDER_HOURS.start, minute=0, second=0, microsecond=0)
+    return (opening if now < opening else opening + timedelta(days=1)) - now
+
+
 def this_month() -> date:
     return datetime.now(IST).date().replace(day=1)
 
@@ -65,6 +81,7 @@ async def check_whatsapp(
     seller: Seller,
     template: WaTemplate | None,
     connected: bool,
+    manual: bool = False,
 ) -> Block | None:
     """Call with the lead and seller rows locked, so that two sends cannot both pass."""
     if lead.first_reply_at:
@@ -78,8 +95,9 @@ async def check_whatsapp(
     settings = await db.get(SellerSettings, seller.id)
     if seller.plan == "paused" or (settings and settings.paused):
         return Block("seller_paused")
-    # Prices are only known for India, and a landline cannot receive WhatsApp
-    if not re.fullmatch(r"\+91[6-9]\d{9}", lead.buyer_phone or ""):
+    # Prices are only known for India, and a landline cannot receive WhatsApp.
+    # Numbers with 55501 belong to the demo data and reach nobody
+    if not re.fullmatch(r"\+91([6-9]\d{9}|55501\d{5})", lead.buyer_phone or ""):
         return Block("not_an_indian_mobile")
     opted_out = select(DndSuppression.id).where(
         DndSuppression.phone == lead.buyer_phone,
@@ -99,10 +117,13 @@ async def check_whatsapp(
             Message.lead_id == lead.id,
             Message.direction == "out",
             Message.channel == "whatsapp",
-            Message.sent_at > func.now() - CHASE_GAP,
+            Message.sent_at > func.now() - (MANUAL_GAP if manual else CHASE_GAP),
         )
         if await db.scalar(select(recent.exists())):
             return Block("too_soon", CHASE_GAP)
+        wait = None if manual else until_reminder_hours()
+        if wait:
+            return Block("quiet_hours", wait)
     sent = await db.scalar(
         select(func.count())
         .select_from(Followup)

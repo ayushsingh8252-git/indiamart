@@ -32,6 +32,20 @@ Where the spec was unclear, outdated or in conflict, this is what we do instead.
 | 9 | When to call | 4 hours after the first follow-up with no reply. The spec gives three timings; Section 1 wins |
 | 12 | Landing page | "17 of 40" is shown as an example. "Works with" is plain text, with no logos until permission is given |
 
+## Phase 6
+
+- **Quiet hours (chosen by the owner):** reminders go out between 9:00 and 20:00 Indian time. One that falls due at night waits until 9:00, although the lead page shows the original time until then. First replies go out at any hour.
+- **"Coming soon" (chosen by the owner)** for ₹ recovered, quotes and late payments until Phases 7 and 8. ₹0 would look like a result.
+- **"Untouched"** means no message or call from LeadLocker or the seller, no reply, and not won, lost or spam. The count covers all months; the other numbers cover this month in Indian time.
+- **Tapping Call or WhatsApp counts as contact.** We cannot see whether the call was really made.
+- **Numbers are counted directly from the leads table.** No cache is needed at this size.
+- **"Send follow-up now"** sends the next planned message early, or the first reply if none went out. It ignores quiet hours, because a person decided, but needs an hour since the last message. All other rules still apply.
+- **Reopening** a won, lost or spam lead does not bring back its cancelled reminders.
+- **A lost or spam lead reopens** when the buyer writes again, unless they wrote STOP.
+- **The reason for a lost lead** is kept in `events`, not in a new column.
+- **"Mark quote" is left out of the lead list** until quotes exist (Phase 7).
+- **Demo phone numbers** start with +91 55501. Indian mobile numbers never start with 5, so they reach nobody. The sending rules accept them so that the demo works.
+
 ## Phase 5
 
 - **Reminder texts (chosen by the owner):** "still open" on days 1 and 3, "will be closed soon" on day 7. Days count from when the first reply was sent.
@@ -41,7 +55,7 @@ Where the spec was unclear, outdated or in conflict, this is what we do instead.
 - **10 alerts a day per seller:** the last 3 are kept for hot leads. Days follow Indian time.
 - **Alert channels:** WhatsApp from LeadLocker's own number, then email. SMS through MSG91 is not built, because it needs its own DLT template approval.
 - **Expired WhatsApp access:** messages wait for up to 24 hours, and the seller is alerted once a day. When they connect again, waiting first replies go out at once.
-- **The link in alerts** opens the dashboard. It will open the lead itself once that page exists (Phase 6).
+- **The link in alerts** opens the lead.
 
 ## Phase 4
 

@@ -8,6 +8,7 @@ import type { Step } from "@/lib/options";
 
 const BASE = process.env.API_INTERNAL_URL ?? "http://localhost:8000";
 const SESSION = "session";
+export const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
 export type Seller = {
   email: string;
@@ -19,11 +20,10 @@ export type Seller = {
   delivery_states: string[];
   min_order_value: number | null;
   indiamart_url: string;
-  leads_received: number;
 };
 
 /** Calls the API as the current seller. Throws only if the API cannot be reached. */
-export async function api(path: string, body?: unknown): Promise<Response> {
+export async function api(path: string, body?: unknown, timeout = 10_000): Promise<Response> {
   const session = (await cookies()).get(SESSION)?.value;
   return fetch(BASE + path, {
     method: body === undefined ? "GET" : "POST",
@@ -33,7 +33,7 @@ export async function api(path: string, body?: unknown): Promise<Response> {
     },
     body: body === undefined ? undefined : JSON.stringify(body),
     cache: "no-store",
-    signal: AbortSignal.timeout(10_000),
+    signal: AbortSignal.timeout(timeout),
   });
 }
 
@@ -73,6 +73,79 @@ export function homeFor(seller: Seller): string {
 export async function redirectIfLoggedIn() {
   const seller = await getSeller();
   if (seller) redirect(homeFor(seller));
+}
+
+export type Numbers = {
+  total: number;
+  received: number;
+  touched_quickly: number;
+  replies: number;
+  untouched: number;
+};
+
+export type LeadStatus =
+  | "new" | "scored" | "first_sent" | "replied" | "qualified" | "quote_sent"
+  | "negotiating" | "won" | "lost" | "spam";
+export type Tier = "hot" | "warm" | "cold" | "spam";
+
+export type Lead = {
+  id: string;
+  buyer_name: string | null;
+  buyer_phone: string | null;
+  buyer_city: string | null;
+  product_asked: string | null;
+  requirement_text: string | null;
+  status: LeadStatus;
+  score: number | null;
+  tier: Tier | null;
+  score_reason: string | null;
+  is_repeat: boolean;
+  first_contacted_at: string | null;
+  created_at: string;
+};
+
+export type LeadDetail = Lead & {
+  buyer_email: string | null;
+  buyer_state: string | null;
+  quantity_text: string | null;
+  automation_paused: boolean;
+  first_reply_at: string | null;
+  can_send: boolean;
+  messages: {
+    id: string;
+    direction: "in" | "out";
+    channel: "whatsapp" | "voice";
+    body: string | null;
+    sent_at: string;
+  }[];
+  followups: {
+    kind: "first_reply" | "chase_d1" | "chase_d3" | "chase_d7";
+    status: "scheduled" | "sending" | "sent" | "cancelled" | "failed";
+    due_at: string;
+    cancelled_reason: string | null;
+  }[];
+};
+
+async function get<T>(path: string): Promise<T> {
+  const response = await api(path);
+  if (response.status === 401) redirect("/login");
+  if (!response.ok) throw new Error(`GET ${path} returned ${response.status}`);
+  return response.json();
+}
+
+export const getNumbers = () => get<Numbers>("/dashboard");
+
+export const getLeads = (query: URLSearchParams) =>
+  get<{ leads: Lead[]; total: number; pages: number }>(`/leads?${query}`);
+
+/** Null if there is no such lead, or it belongs to someone else. */
+export async function getLead(id: string): Promise<LeadDetail | null> {
+  if (!UUID.test(id)) return null;
+  const response = await api(`/leads/${id}`);
+  if (response.status === 401) redirect("/login");
+  if (response.status === 404) return null;
+  if (!response.ok) throw new Error(`GET /leads/{id} returned ${response.status}`);
+  return response.json();
 }
 
 export type WhatsApp = {

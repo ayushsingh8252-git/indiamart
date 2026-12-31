@@ -169,7 +169,7 @@ async def test_hot_reply_alerts_the_seller_once(connected, wa, ctx):
     [(to, name, values)] = wa.alerts
     assert (to, name) == (SELLER_PHONE, "leadlocker_seller_hot_reply_v1")
     assert values == ["Prabhat", "Caustic Soda Flakes", "Noida", "+919999999999",
-                      "https://app.example.com/dashboard"]  # fmt: skip
+                      f"https://app.example.com/leads/{(await rows(Lead))[0].id}"]  # fmt: skip
     await reply(connected, "And 200 kg more", id="wamid.in2")
     await run_jobs(ctx)
     await change(Lead, first_reply_at=func.now() - timedelta(minutes=5))

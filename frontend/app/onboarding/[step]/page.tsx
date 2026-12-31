@@ -130,30 +130,39 @@ export default async function OnboardingPage({ params }: { params: Promise<{ ste
   const seller = await requireSeller();
   const t = await getTranslator();
   const position = STEPS.indexOf(step);
+  const done = seller.onboarding_step === "done";
 
   return (
     <Page>
-      <div className="flex items-center justify-between">
-        <p>
-          {t("onboarding.progress")
-            .replace("{step}", String(position + 1))
-            .replace("{total}", String(STEPS.length))}
-        </p>
-        {position > 0 && (
-          <Link
-            href={`/onboarding/${STEPS[position - 1]}`}
-            className="py-2 font-medium text-primary underline"
-          >
-            {t("onboarding.back")}
-          </Link>
-        )}
-      </div>
-      <progress
-        aria-label={t("onboarding.title")}
-        max={STEPS.length}
-        value={position + 1}
-        className="h-2 w-full appearance-none overflow-hidden rounded-full bg-secondary [&::-moz-progress-bar]:bg-primary [&::-webkit-progress-bar]:bg-secondary [&::-webkit-progress-value]:bg-primary"
-      />
+      {done ? (
+        <Link href="/dashboard" className="inline-flex min-h-11 items-center self-start font-medium text-primary underline">
+          {t("lead.back")}
+        </Link>
+      ) : (
+        <>
+          <div className="flex items-center justify-between">
+            <p>
+              {t("onboarding.progress")
+                .replace("{step}", String(position + 1))
+                .replace("{total}", String(STEPS.length))}
+            </p>
+            {position > 0 && (
+              <Link
+                href={`/onboarding/${STEPS[position - 1]}`}
+                className="py-2 font-medium text-primary underline"
+              >
+                {t("onboarding.back")}
+              </Link>
+            )}
+          </div>
+          <progress
+            aria-label={t("onboarding.title")}
+            max={STEPS.length}
+            value={position + 1}
+            className="h-2 w-full appearance-none overflow-hidden rounded-full bg-secondary [&::-moz-progress-bar]:bg-primary [&::-webkit-progress-bar]:bg-secondary [&::-webkit-progress-value]:bg-primary"
+          />
+        </>
+      )}
       <h1 className="text-2xl font-bold">{t(`onboarding.${step}.title`)}</h1>
       <Card>
         <div className="flex items-center gap-3 rounded-lg bg-surface p-4 text-muted-foreground">
@@ -162,9 +171,11 @@ export default async function OnboardingPage({ params }: { params: Promise<{ ste
         </div>
         <StepForm step={step} seller={seller} />
       </Card>
-      <ActionForm action={nextStep} submit="onboarding.skip" variant="secondary">
-        <input type="hidden" name="step" value={step} />
-      </ActionForm>
+      {!done && (
+        <ActionForm action={nextStep} submit="onboarding.skip" variant="secondary">
+          <input type="hidden" name="step" value={step} />
+        </ActionForm>
+      )}
       <HelpLink />
     </Page>
   );

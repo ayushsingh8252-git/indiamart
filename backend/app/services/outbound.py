@@ -5,9 +5,10 @@ claim it (guards run here, under locks), call WhatsApp, record the result.
 """
 
 from datetime import timedelta
+from typing import NamedTuple
 from uuid import UUID
 
-from sqlalchemy import func, select, text
+from sqlalchemy import func, select, text, true
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -62,10 +63,18 @@ async def schedule_chases(db: AsyncSession, lead: Lead, first_reply: Followup) -
             db.add(Event(**ids, type="followup_scheduled", payload={"kind": kind}))
 
 
+class Delivery(NamedTuple):
+    outcome: str  # sent | failed | waiting | skipped, or the reason it was blocked
+    expired_seller: UUID | None = None  # set if this seller's WhatsApp access has expired
+
+
 async def deliver(
-    sessionmaker: async_sessionmaker[AsyncSession], whatsapp: WhatsApp, followup_id: UUID
-) -> UUID | None:
-    """Returns the seller's id if their WhatsApp access has expired."""
+    sessionmaker: async_sessionmaker[AsyncSession],
+    whatsapp: WhatsApp,
+    followup_id: UUID,
+    manual: bool = False,
+) -> Delivery:
+    """`manual` means the seller asked for it now, so it may go out before it is due."""
     async with sessionmaker() as db:
         lead_id = await db.scalar(
             select(Followup.lead_id).where(
@@ -74,19 +83,19 @@ async def deliver(
         )
         lead = await lock_lead(db, lead_id) if lead_id else None
         if lead is None:
-            return None
+            return Delivery("skipped")
         # Read again now that the lead is locked: a reply may just have cancelled it
         followup = await db.scalar(
             select(Followup)
             .where(
                 Followup.id == followup_id,
                 Followup.status == "scheduled",
-                Followup.due_at <= func.now(),
+                true() if manual else Followup.due_at <= func.now(),
             )
             .with_for_update()
         )
         if followup is None:
-            return None
+            return Delivery("skipped")
         seller = await db.scalar(
             select(Seller).where(Seller.id == lead.seller_id).with_for_update(key_share=True)
         )
@@ -103,9 +112,11 @@ async def deliver(
         ids = {"seller_id": seller.id, "lead_id": lead.id}
 
         block = await guards.check_whatsapp(
-            db, followup, lead, seller, template, connected=account is not None
+            db, followup, lead, seller, template, connected=account is not None, manual=manual
         )
         if block:
+            if manual:  # a refused click leaves the plan as it was
+                return Delivery(block.reason)
             if block.retry_in:
                 followup.due_at = func.now() + block.retry_in
             else:
@@ -115,7 +126,7 @@ async def deliver(
                 payload = {"kind": followup.kind, "reason": block.reason}
                 db.add(Event(**ids, type=kind, payload=payload))
             await db.commit()
-            return None
+            return Delivery(block.reason)
 
         month, cost = guards.this_month(), guards.price(template.category)
         await guards.add_usage(db, seller.id, "whatsapp", month, 1, cost)
@@ -133,7 +144,7 @@ async def deliver(
     async with sessionmaker() as db:
         lead = await lock_lead(db, lead.id)
         if lead is None:  # deleted meanwhile
-            return None
+            return Delivery("skipped")
         followup = await db.get(Followup, followup_id)
         if error:
             await guards.add_usage(db, seller.id, "whatsapp", month, -1, -cost)
@@ -168,4 +179,6 @@ async def deliver(
             if followup.kind == "first_reply":
                 await schedule_chases(db, lead, followup)
         await db.commit()
-    return ids["seller_id"] if error and error.code == TOKEN_EXPIRED else None
+        outcome = {"scheduled": "waiting"}.get(followup.status, followup.status)
+    expired = error is not None and error.code == TOKEN_EXPIRED
+    return Delivery(outcome, ids["seller_id"] if expired else None)

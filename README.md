@@ -2,7 +2,7 @@
 
 Helps IndiaMART sellers reply to every lead and chase every quote and payment on WhatsApp.
 
-**Status: Phase 5.** Each new lead gets a quality score (hot, warm or cold, with a reason), a first WhatsApp reply, and reminders on days 1, 3 and 7. Any answer from the buyer cancels the reminders and alerts the seller. Locally, WhatsApp is simulated.
+**Status: Phase 6.** Sellers see their numbers and leads on a dashboard, and can act on each lead. Each new lead gets a quality score (hot, warm or cold, with a reason), a first WhatsApp reply, and reminders on days 1, 3 and 7. Any answer from the buyer cancels the reminders and alerts the seller. Locally, WhatsApp is simulated.
 
 ## Run it
 
@@ -29,6 +29,16 @@ Never use `log` on a server: anyone who can read the log could log in as a selle
 
 Changing `POSTGRES_PASSWORD` after the first start does not change the password of the existing database.
 Keep a safe copy of `FERNET_KEY`: without it, saved WhatsApp tokens cannot be read.
+
+## See the dashboard with sample data
+
+With `WHATSAPP_BACKEND=mock` (the local default):
+
+```sh
+docker compose exec api python -m app.seed
+```
+
+Then log in as `demo@example.com` with the password `demo-leadlocker`. Running it again replaces that account and its 40 leads.
 
 ## Send yourself a test lead
 

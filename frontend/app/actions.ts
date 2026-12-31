@@ -1,13 +1,14 @@
 "use server";
 
+import { revalidatePath } from "next/cache";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 
-import { api, clearSession, requireSeller, saveSession } from "@/lib/api";
+import { api, clearSession, requireSeller, saveSession, UUID } from "@/lib/api";
 import { getLang, type MessageKey } from "@/lib/i18n";
-import { STEPS, type Step } from "@/lib/options";
+import { LOST_REASONS, OUTCOMES, STEPS, type Step } from "@/lib/options";
 
-export type FormState = { error?: MessageKey; done?: boolean };
+export type FormState = { error?: MessageKey; notice?: MessageKey; done?: boolean };
 
 const ERRORS: Record<string, MessageKey> = {
   email_taken: "error.email_taken",
@@ -25,15 +26,17 @@ const ERRORS: Record<string, MessageKey> = {
   wa_try_again: "error.connect",
   wa_taken: "error.wa_taken",
   catalogue_text: "error.catalogue_text",
+  no_such_lead: "error.no_such_lead",
+  nothing_to_send: "error.nothing_to_send",
   min_order_value: "error.min_order_value",
 };
 
 type Result = { response: Response; error?: undefined } | { error: MessageKey };
 
-async function send(path: string, body: unknown = {}): Promise<Result> {
+async function send(path: string, body: unknown = {}, timeout?: number): Promise<Result> {
   let response: Response;
   try {
-    response = await api(path, body);
+    response = await api(path, body, timeout);
   } catch {
     return { error: "error.connect" };
   }
@@ -91,10 +94,10 @@ function after(step: Step): string {
 }
 
 async function finish(step: Step, path: string, body?: unknown): Promise<FormState> {
-  await requireSeller();
+  const seller = await requireSeller();
   const { error } = await send(path, body);
   if (error) return { error };
-  redirect(after(step));
+  redirect(seller.onboarding_step === "done" ? "/dashboard" : after(step));
 }
 
 export async function nextStep(_: FormState, form: FormData) {
@@ -127,4 +130,49 @@ export async function saveCatalogue(_: FormState, form: FormData) {
 export async function isIndiamartConnected(): Promise<boolean> {
   const response = await api("/onboarding/im/status");
   return response.ok && (await response.json()).connected;
+}
+
+const LEAD_ACTIONS: Record<string, { path: string; body?: unknown }> = {
+  pause: { path: "pause", body: { paused: true } },
+  resume: { path: "pause", body: { paused: false } },
+  won: { path: "won" },
+  reopen: { path: "reopen" },
+};
+
+async function changeLead(form: FormData, path: string, body?: unknown, timeout?: number) {
+  const id = String(form.get("id"));
+  if (!UUID.test(id)) return { error: "error.no_such_lead" } satisfies FormState;
+  const result = await send(`/leads/${id}/${path}`, body, timeout);
+  revalidatePath("/", "layout");
+  return result;
+}
+
+export async function updateLead(_: FormState, form: FormData): Promise<FormState> {
+  const action = LEAD_ACTIONS[String(form.get("do"))];
+  if (!action) return { error: "error.invalid" };
+  const { error } = await changeLead(form, action.path, action.body);
+  return { error };
+}
+
+export async function loseLead(_: FormState, form: FormData): Promise<FormState> {
+  const reason = LOST_REASONS.find((r) => r === form.get("reason"));
+  if (!reason) return { error: "error.lost_reason" };
+  const { error } = await changeLead(form, "lost", { reason });
+  return { error };
+}
+
+export async function sendNow(_: FormState, form: FormData): Promise<FormState> {
+  // WhatsApp itself can take up to 10 seconds
+  const result = await changeLead(form, "send", {}, 20_000);
+  if (result.error !== undefined || !("response" in result)) return { error: result.error };
+  const { outcome } = await result.response.json();
+  if (outcome === "sent") return { notice: "send.sent" };
+  const known = OUTCOMES.find((o) => o === outcome);
+  return { error: known ? `reason.${known}` : "reason.failed" };
+}
+
+export async function contacted(id: string, via: "call" | "whatsapp") {
+  if (!UUID.test(id)) return;
+  await send(`/leads/${id}/contacted`, { via });
+  revalidatePath("/", "layout");
 }

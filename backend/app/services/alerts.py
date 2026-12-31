@@ -27,7 +27,7 @@ CLAIM_SECONDS = 60
 # Approved once, for LeadLocker's own number. See app/setup_platform.py
 _REPLY = (
     "lead replied: {{1}}, about {{2}}, from {{3}}. "
-    "Call now: {{4}}. See all your leads at {{5}} on LeadLocker."
+    "Call now: {{4}}. See this lead at {{5}} on LeadLocker."
 )
 SELLER_TEMPLATES = {
     "seller_hot_reply": f"🔥 HOT {_REPLY}",
@@ -131,7 +131,7 @@ async def alert_reply(c: Channels, lead_id: UUID) -> None:
         one_line(lead.product_asked, "your product"),
         one_line(lead.buyer_city, "an unknown city"),
         one_line(lead.buyer_phone, "see LeadLocker"),
-        f"{c.base_url}/dashboard",
+        f"{c.base_url}/leads/{lead.id}",
     ]
     await _alert(
         c,

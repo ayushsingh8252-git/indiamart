@@ -5,7 +5,7 @@ from fastapi import APIRouter
 from sqlalchemy import func, select
 
 from app.deps import Config, CurrentSeller, Db
-from app.models import Lead, Seller, WebhookInbox
+from app.models import Seller, WebhookInbox
 from app.schemas import CatalogueIn, SellerOut, WhatsAppIn
 
 router = APIRouter()
@@ -14,7 +14,6 @@ STEPS = ["im", "wa", "catalogue", "done"]
 
 class MeOut(SellerOut):
     indiamart_url: str
-    leads_received: int
 
 
 def finish_step(seller: Seller, step: str) -> None:
@@ -24,14 +23,11 @@ def finish_step(seller: Seller, step: str) -> None:
 
 
 @router.get("/me")
-async def me(seller: CurrentSeller, db: Db, config: Config) -> MeOut:
+async def me(seller: CurrentSeller, config: Config) -> MeOut:
     base = config.public_base_url.rstrip("/")
     return MeOut(
         **SellerOut.model_validate(seller).model_dump(),
         indiamart_url=f"{base}/webhooks/indiamart/{seller.indiamart_webhook_secret}",
-        leads_received=await db.scalar(
-            select(func.count()).select_from(Lead).where(Lead.seller_id == seller.id)
-        ),
     )
 
 

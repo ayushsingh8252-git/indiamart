@@ -11,11 +11,12 @@ type Props = {
   action: (state: FormState, form: FormData) => Promise<FormState>;
   submit: MessageKey;
   variant?: "default" | "secondary";
+  disabled?: boolean;
   done?: ReactNode;
   children?: ReactNode;
 };
 
-export function ActionForm({ action, submit, variant, done, children }: Props) {
+export function ActionForm({ action, submit, variant, disabled, done, children }: Props) {
   const t = useT();
   const [state, run, pending] = useActionState(action, {});
   if (state.done && done) return done;
@@ -37,7 +38,12 @@ export function ActionForm({ action, submit, variant, done, children }: Props) {
           {t(state.error)}
         </p>
       )}
-      <Button variant={variant} disabled={pending} className="w-full">
+      {state.notice && (
+        <p role="status" className="rounded-lg bg-success/10 p-3">
+          {t(state.notice)}
+        </p>
+      )}
+      <Button variant={variant} disabled={pending || disabled} className="w-full">
         {t(pending ? "form.wait" : submit)}
       </Button>
     </form>

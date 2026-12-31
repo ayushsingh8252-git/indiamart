@@ -124,7 +124,7 @@ async def handle_reply(db: AsyncSession, seller_id: UUID, message: Json) -> UUID
     lead.first_reply_at = lead.first_reply_at or func.now()
     if stop:
         lead.status = "lost" if lead.status != "won" else "won"
-    elif lead.status in ("new", "scored", "first_sent"):
+    elif lead.status in ("new", "scored", "first_sent", "lost", "spam"):  # they are back
         lead.status = "replied"
     payload = {"type": message.get("type"), "stop": stop, "followups_cancelled": cancelled}
     db.add(Event(seller_id=seller_id, lead_id=lead.id, type="wa_received", payload=payload))
