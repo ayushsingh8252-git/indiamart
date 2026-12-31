@@ -30,6 +30,18 @@ Where the spec was unclear, outdated or in conflict, this is what we do instead.
 | 9 | When to call | 4 hours after the first follow-up with no reply. The spec gives three timings; Section 1 wins |
 | 12 | Landing page | "17 of 40" is shown as an example. "Works with" is plain text, with no logos until permission is given |
 
+## Phase 1
+
+- **Tables:** the spec's first four (sellers, leads, messages, followups), plus `seller_settings`, `auth_tokens` and `usage_monthly`. `leads.automation_paused` is included now, not in Phase 2, to avoid a second migration.
+- **Login cookie:** lasts 30 days. The browser only talks to the web app, which passes the cookie to the API.
+- **Logging out** clears the cookie in that browser. It does not end sessions on other devices.
+- **Login links** work once, for 15 minutes, and need a tap on a button. Email scanners open links automatically and would otherwise use them up.
+- **Limits:** 10 login tries and 3 login links per email every 15 minutes.
+- **Delivery states:** choosing none means all of India.
+- **Test connection button:** arrives in Phase 2 with the lead receiver.
+- **WhatsApp step:** only saves the number. Connecting to Meta is Phase 3.
+- **Owner name:** in the data model but not in the spec's sign-up form, so nothing collects it yet. Voice calls (Phase 9) need it.
+
 ## Phase 0
 
 - **Job queue:** arq only. The spec also names BullMQ, which is for Node.

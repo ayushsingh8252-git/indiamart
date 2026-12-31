@@ -1,5 +1,6 @@
 import base64
 from functools import lru_cache
+from typing import Literal
 
 from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings
@@ -15,6 +16,10 @@ class Settings(BaseSettings):
     redis_url: str = Field(min_length=1)
     jwt_secret: str = Field(min_length=32)
     fernet_key: str
+    # Address sellers open in the browser. https:// also makes the login cookie secure-only
+    public_base_url: str = Field(pattern=r"^https?://")
+    # "log" writes sign-in links to the worker log, so never use it on a server
+    email_backend: Literal["disabled", "log"] = "disabled"
 
     @field_validator("fernet_key")
     @classmethod

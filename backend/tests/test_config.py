@@ -4,7 +4,9 @@ from pydantic import ValidationError
 from app.config import Settings
 
 
-@pytest.mark.parametrize("name", ["DATABASE_URL", "REDIS_URL", "JWT_SECRET", "FERNET_KEY"])
+@pytest.mark.parametrize(
+    "name", ["DATABASE_URL", "REDIS_URL", "JWT_SECRET", "FERNET_KEY", "PUBLIC_BASE_URL"]
+)
 @pytest.mark.parametrize("value", [None, ""])
 def test_missing_or_empty_secret_stops_startup(monkeypatch, name, value):
     if value is None:

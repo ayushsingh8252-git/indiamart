@@ -3,12 +3,16 @@ import logging
 from collections.abc import AsyncIterator, Awaitable
 from contextlib import asynccontextmanager
 
+from arq.connections import ArqRedis
 from fastapi import FastAPI, Request, Response
-from redis.asyncio import Redis
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from redis.asyncio import ConnectionPool
 from sqlalchemy import text
 
 from app.config import get_settings
 from app.db import make_engine, make_sessionmaker
+from app.routes import auth, seller
 
 log = logging.getLogger("uvicorn.error")
 CHECK_TIMEOUT_SECONDS = 2
@@ -19,13 +23,22 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     settings = get_settings()
     app.state.engine = make_engine(settings.database_url)
     app.state.sessionmaker = make_sessionmaker(app.state.engine)
-    app.state.redis = Redis.from_url(settings.redis_url)
+    app.state.redis = ArqRedis(ConnectionPool.from_url(settings.redis_url))
     yield
-    await app.state.redis.aclose()
+    await app.state.redis.aclose(close_connection_pool=True)
     await app.state.engine.dispose()
 
 
 app = FastAPI(title="LeadLocker API", lifespan=lifespan)
+app.include_router(auth.router)
+app.include_router(seller.router)
+
+
+@app.exception_handler(RequestValidationError)
+async def invalid_input(request: Request, exc: RequestValidationError) -> JSONResponse:
+    """Name the bad fields without echoing what was typed, which may be a password."""
+    fields = list(dict.fromkeys(str(e["loc"][1]) for e in exc.errors() if len(e["loc"]) > 1))
+    return JSONResponse({"detail": "invalid", "fields": fields}, status_code=422)
 
 
 async def _is_up(name: str, check: Awaitable[object]) -> bool:

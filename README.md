@@ -2,7 +2,7 @@
 
 Helps IndiaMART sellers reply to every lead and chase every quote and payment on WhatsApp.
 
-**Status: Phase 0 (scaffold).** The apps run and talk to each other. There are no product features yet.
+**Status: Phase 1.** Sellers can sign up, log in and go through setup. Leads are not received yet.
 
 ## Run it
 
@@ -22,7 +22,10 @@ You need Docker with Compose, and Python 3 to generate the secrets.
 
 3. Open http://localhost:3000. The API health check is at http://localhost:8000/health.
 
-If a port is taken, change `WEB_PORT` or `API_PORT` in `.env` and start again.
+If a port is taken, change `WEB_PORT` or `API_PORT` in `.env` and start again. `PUBLIC_BASE_URL` must use the same port as `WEB_PORT`.
+
+No email provider is connected yet. With `EMAIL_BACKEND=log`, login links appear in `docker compose logs worker`.
+Never use `log` on a server: anyone who can read the log could log in as a seller.
 
 Changing `POSTGRES_PASSWORD` after the first start does not change the password of the existing database.
 Keep a safe copy of `FERNET_KEY`: without it, saved WhatsApp tokens cannot be read.
@@ -42,7 +45,7 @@ Only `web` and `api` are reachable from the host, and only on localhost.
 ## Common commands
 
 ```sh
-docker compose exec api pytest                                 # tests; needs the worker running
+docker compose exec api pytest                                 # tests, in their own database; needs the worker running
 docker compose logs -f api worker                              # logs
 docker compose exec api alembic current                        # database version
 ```

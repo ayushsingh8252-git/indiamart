@@ -1,0 +1,154 @@
+import uuid
+from datetime import date, datetime
+from decimal import Decimal
+from typing import Annotated
+
+from sqlalchemy import DateTime, ForeignKey, Index, Numeric, Text, UniqueConstraint, func, text
+from sqlalchemy.dialects.postgresql import ARRAY
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.db import Base
+
+Id = Annotated[uuid.UUID, mapped_column(primary_key=True, server_default=text("gen_random_uuid()"))]
+SellerId = Annotated[uuid.UUID, mapped_column(ForeignKey("sellers.id", ondelete="CASCADE"))]
+LeadId = Annotated[uuid.UUID, mapped_column(ForeignKey("leads.id", ondelete="CASCADE"))]
+Str = Annotated[str, mapped_column(Text)]
+Time = Annotated[datetime, mapped_column(DateTime(timezone=True))]
+CreatedAt = Annotated[datetime, mapped_column(DateTime(timezone=True), server_default=func.now())]
+Off = Annotated[bool, mapped_column(server_default=text("false"))]
+On = Annotated[bool, mapped_column(server_default=text("true"))]
+
+
+class Seller(Base):
+    __tablename__ = "sellers"
+
+    id: Mapped[Id]
+    email: Mapped[Str] = mapped_column(unique=True)
+    password_hash: Mapped[Str]
+    company_name: Mapped[Str]
+    owner_name: Mapped[Str | None]
+    phone: Mapped[Str]
+    city: Mapped[Str]
+    category: Mapped[Str]
+    plan: Mapped[Str] = mapped_column(server_default="trial")  # trial | starter | growth
+    indiamart_webhook_secret: Mapped[Str] = mapped_column(unique=True)
+    wa_phone_id: Mapped[Str | None]
+    wa_token: Mapped[Str | None]  # encrypted
+    wa_waba_id: Mapped[Str | None]  # encrypted
+    wa_number: Mapped[Str | None]
+    catalogue_text: Mapped[Str | None]
+    # State names as IndiaMART writes them. Empty means everywhere
+    delivery_states: Mapped[list[str]] = mapped_column(ARRAY(Text), server_default="{}")
+    min_order_value: Mapped[int | None]
+    # Budget use is tracked in UsageMonthly; the *_used columns are not read
+    voice_budget_rupees: Mapped[int] = mapped_column(server_default="300")
+    voice_budget_used: Mapped[int] = mapped_column(server_default="0")
+    llm_budget_rupees: Mapped[int] = mapped_column(server_default="200")
+    llm_budget_used: Mapped[int] = mapped_column(server_default="0")
+    onboarding_step: Mapped[Str] = mapped_column(server_default="im")  # im | wa | catalogue | done
+    created_at: Mapped[CreatedAt]
+
+
+class Lead(Base):
+    __tablename__ = "leads"
+    __table_args__ = (
+        UniqueConstraint("seller_id", "im_lead_id", name="uq_leads_seller_im_lead"),
+        Index("ix_leads_seller_created", "seller_id", "created_at"),
+        Index("ix_leads_seller_phone", "seller_id", "buyer_phone"),
+    )
+
+    id: Mapped[Id]
+    seller_id: Mapped[SellerId]
+    im_lead_id: Mapped[Str]
+    buyer_name: Mapped[Str | None]
+    buyer_phone: Mapped[Str | None]
+    buyer_email: Mapped[Str | None]
+    buyer_city: Mapped[Str | None]
+    requirement_text: Mapped[Str | None]
+    product_asked: Mapped[Str | None]
+    quantity_text: Mapped[Str | None]
+    # new | scored | first_sent | replied | qualified | quote_sent | negotiating | won | lost | spam
+    status: Mapped[Str] = mapped_column(server_default="new")
+    score: Mapped[int | None]
+    tier: Mapped[Str | None]  # hot | warm | cold | spam
+    score_reason: Mapped[Str | None]
+    is_repeat: Mapped[Off]
+    automation_paused: Mapped[Off]
+    first_contacted_at: Mapped[Time | None]
+    first_reply_at: Mapped[Time | None]
+    created_at: Mapped[CreatedAt]
+
+
+class Message(Base):
+    __tablename__ = "messages"
+    __table_args__ = (Index("ix_messages_lead_sent", "lead_id", "sent_at"),)
+
+    id: Mapped[Id]
+    lead_id: Mapped[LeadId]
+    seller_id: Mapped[SellerId]
+    direction: Mapped[Str]  # out | in
+    channel: Mapped[Str]  # whatsapp | voice
+    template_name: Mapped[Str | None]
+    body: Mapped[Str | None]
+    media_url: Mapped[Str | None]
+    wa_message_id: Mapped[Str | None] = mapped_column(unique=True)
+    call_duration_seconds: Mapped[int | None]
+    call_outcome: Mapped[Str | None]  # answered | no_answer | busy | failed
+    call_transcript: Mapped[Str | None]
+    sent_at: Mapped[CreatedAt]
+
+
+class Followup(Base):
+    __tablename__ = "followups"
+    __table_args__ = (
+        Index("ix_followups_due", "due_at", postgresql_where=text("status = 'scheduled'")),
+        Index(
+            "uq_followups_active",
+            "lead_id",
+            "kind",
+            unique=True,
+            postgresql_where=text("status = 'scheduled'"),
+        ),
+    )
+
+    id: Mapped[Id]
+    lead_id: Mapped[LeadId]
+    seller_id: Mapped[SellerId]
+    kind: Mapped[Str]
+    due_at: Mapped[Time]
+    status: Mapped[Str] = mapped_column(server_default="scheduled")
+    sent_at: Mapped[Time | None]
+    cancelled_reason: Mapped[Str | None]  # buyer_replied | lead_spam | seller_paused
+    created_at: Mapped[CreatedAt]
+
+
+class SellerSettings(Base):
+    __tablename__ = "seller_settings"
+
+    seller_id: Mapped[SellerId] = mapped_column(primary_key=True)
+    voice_enabled: Mapped[Off]
+    quote_chase_enabled: Mapped[On]
+    payment_reminder_enabled: Mapped[On]
+    paused: Mapped[Off]
+
+
+class AuthToken(Base):
+    """One-time sign-in links. Only a hash is stored."""
+
+    __tablename__ = "auth_tokens"
+
+    token_hash: Mapped[Str] = mapped_column(primary_key=True)
+    seller_id: Mapped[SellerId] = mapped_column(index=True)
+    expires_at: Mapped[Time]
+    used_at: Mapped[Time | None]
+    created_at: Mapped[CreatedAt]
+
+
+class UsageMonthly(Base):
+    __tablename__ = "usage_monthly"
+
+    seller_id: Mapped[SellerId] = mapped_column(primary_key=True)
+    month: Mapped[date] = mapped_column(primary_key=True)
+    kind: Mapped[Str] = mapped_column(primary_key=True)  # whatsapp | voice | llm
+    units: Mapped[Decimal] = mapped_column(Numeric(14, 2), server_default="0")
+    cost_rupees: Mapped[Decimal] = mapped_column(Numeric(12, 4), server_default="0")

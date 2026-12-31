@@ -1,10 +1,111 @@
 "use server";
 
 import { cookies } from "next/headers";
+import { redirect } from "next/navigation";
 
-import { getLang } from "@/lib/i18n";
+import { api, clearSession, requireSeller, saveSession } from "@/lib/api";
+import { getLang, type MessageKey } from "@/lib/i18n";
+import { STEPS, type Step } from "@/lib/options";
+
+export type FormState = { error?: MessageKey; done?: boolean };
+
+const ERRORS: Record<string, MessageKey> = {
+  email_taken: "error.email_taken",
+  wrong_login: "error.wrong_login",
+  too_many_attempts: "error.too_many_attempts",
+  bad_link: "error.bad_link",
+  email: "error.email",
+  password: "error.password",
+  phone: "error.phone",
+  wa_number: "error.phone",
+  catalogue_text: "error.catalogue_text",
+  min_order_value: "error.min_order_value",
+};
+
+type Result = { response: Response; error?: undefined } | { error: MessageKey };
+
+async function send(path: string, body: unknown = {}): Promise<Result> {
+  let response: Response;
+  try {
+    response = await api(path, body);
+  } catch {
+    return { error: "error.connect" };
+  }
+  if (response.ok) return { response };
+  if (response.status >= 500) return { error: "error.connect" };
+  const { detail, fields } = await response.json();
+  if (detail === "not_signed_in") redirect("/login");
+  return { error: ERRORS[fields?.[0] ?? detail] ?? "error.invalid" };
+}
 
 export async function toggleLang() {
   const next = (await getLang()) === "hi" ? "en" : "hi";
   (await cookies()).set("lang", next, { path: "/", maxAge: 60 * 60 * 24 * 365, sameSite: "lax" });
+}
+
+async function startSession(path: string, body: unknown): Promise<FormState> {
+  const result = await send(path, body);
+  if (result.error) return { error: result.error };
+  await saveSession(result.response);
+  redirect("/");
+}
+
+function pick(form: FormData, ...names: string[]) {
+  return Object.fromEntries(names.map((name) => [name, String(form.get(name) ?? "")]));
+}
+
+export async function signup(_: FormState, form: FormData) {
+  return startSession(
+    "/auth/signup",
+    pick(form, "email", "password", "company_name", "phone", "category", "city"),
+  );
+}
+
+export async function login(_: FormState, form: FormData) {
+  return startSession("/auth/login", pick(form, "email", "password"));
+}
+
+export async function openMagicLink(_: FormState, form: FormData) {
+  return startSession("/auth/magic-link/verify", pick(form, "token"));
+}
+
+export async function requestMagicLink(_: FormState, form: FormData): Promise<FormState> {
+  const { error } = await send("/auth/magic-link", pick(form, "email"));
+  return error ? { error } : { done: true };
+}
+
+export async function logout() {
+  await clearSession();
+  redirect("/login");
+}
+
+function after(step: Step): string {
+  const next = STEPS[STEPS.indexOf(step) + 1];
+  return next ? `/onboarding/${next}` : "/dashboard";
+}
+
+async function finish(step: Step, path: string, body?: unknown): Promise<FormState> {
+  await requireSeller();
+  const { error } = await send(path, body);
+  if (error) return { error };
+  redirect(after(step));
+}
+
+export async function nextStep(_: FormState, form: FormData) {
+  const step = STEPS.find((s) => s === form.get("step"));
+  if (!step) return { error: "error.invalid" } satisfies FormState;
+  return finish(step, `/onboarding/${step}/next`);
+}
+
+export async function saveWhatsApp(_: FormState, form: FormData) {
+  return finish("wa", "/onboarding/wa", pick(form, "wa_number"));
+}
+
+export async function saveCatalogue(_: FormState, form: FormData) {
+  const minimum = String(form.get("min_order_value") ?? "").trim();
+  return finish("catalogue", "/onboarding/catalogue", {
+    catalogue_text: String(form.get("catalogue_text") ?? ""),
+    delivery_states: form.getAll("delivery_states"),
+    min_order_value: minimum || null,
+  });
 }

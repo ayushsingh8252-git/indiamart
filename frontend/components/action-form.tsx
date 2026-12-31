@@ -1,0 +1,45 @@
+"use client";
+
+import { startTransition, useActionState, type ReactNode } from "react";
+
+import type { FormState } from "@/app/actions";
+import { useT } from "@/components/i18n-provider";
+import { Button } from "@/components/ui/button";
+import type { MessageKey } from "@/lib/i18n";
+
+type Props = {
+  action: (state: FormState, form: FormData) => Promise<FormState>;
+  submit: MessageKey;
+  variant?: "default" | "secondary";
+  done?: ReactNode;
+  children?: ReactNode;
+};
+
+export function ActionForm({ action, submit, variant, done, children }: Props) {
+  const t = useT();
+  const [state, run, pending] = useActionState(action, {});
+  if (state.done && done) return done;
+
+  return (
+    <form
+      action={run}
+      onSubmit={(event) => {
+        // React clears the form after a plain `action`; this keeps what was typed when there is an error
+        event.preventDefault();
+        const form = new FormData(event.currentTarget);
+        startTransition(() => run(form));
+      }}
+      className="flex flex-col gap-4"
+    >
+      {children}
+      {state.error && (
+        <p role="alert" className="rounded-lg bg-destructive/10 p-3 text-destructive">
+          {t(state.error)}
+        </p>
+      )}
+      <Button variant={variant} disabled={pending} className="w-full">
+        {t(pending ? "form.wait" : submit)}
+      </Button>
+    </form>
+  );
+}
