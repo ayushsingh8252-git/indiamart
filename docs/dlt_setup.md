@@ -1,6 +1,6 @@
 # Before AI calls may reach real buyers
 
-**Today no buyer is phoned.** Calls are simulated, and the settings accept no real phone provider. This page lists what LeadLocker's owner must do before that changes.
+**Today no buyer is phoned.** The connection to Sarvam exists but is locked: without the date of the operator's confirmation in `VOICE_DECLARED_ON`, only your own test phones can be called. This page lists what LeadLocker's owner must do before entering that date.
 
 This is a working checklist, not legal advice. The rules changed in 2026 and may change again, so have the answers confirmed in writing by the phone operator.
 
@@ -8,7 +8,7 @@ This is a working checklist, not legal advice. The rules changed in 2026 and may
 
 | # | To do | Who | Done |
 |---|---|---|---|
-| 1 | Open an account with the call provider. Sarvam is planned | Owner | ☐ |
+| 1 | Open an account with Sarvam: [sarvam_setup.md](sarvam_setup.md) | Owner | ☐ |
 | 2 | Ask which number type is right for these calls (see "Which number") | Owner, with the provider's operator | ☐ |
 | 3 | Register LeadLocker's business as a sender on the operator's DLT portal, if the operator asks for it | Owner | ☐ |
 | 4 | Declare to the operator that the calls are automated and made by AI, with the numbers they come from | Owner | ☐ |
@@ -16,7 +16,8 @@ This is a working checklist, not legal advice. The rules changed in 2026 and may
 | 6 | Ask whether an enquiry on IndiaMART counts as the buyer's enquiry to that seller, also for bought leads | Owner | ☐ |
 | 7 | Get access to the national Do Not Disturb register, or have the operator check each number | Owner | ☐ |
 | 8 | Keep the written confirmations of points 2 to 7 | Owner | ☐ |
-| 9 | Connect the provider and test it with your own phone | LeadLocker, step 4 of the plan | ☐ |
+| 9 | Test the calls with your own phone: [sarvam_setup.md](sarvam_setup.md), part 4 | Owner | ☐ |
+| 10 | Enter the date of the confirmation from point 4 in `VOICE_DECLARED_ON` | Owner, last of all | ☐ |
 
 Undeclared automated calls count as spam, and the numbers can be blocked.
 
@@ -30,7 +31,7 @@ Text to adapt for point 4:
 
 The Stage 2 plan asked for a number starting with 1600. From what we found, that series is only for banks, insurers, other financial firms and the government. The newer 1601 series starts with utilities, couriers and logistics, and is given directly to those companies. Neither seems to fit LeadLocker, so ask the operator (point 2).
 
-There is no setting for the number yet. It comes with the provider in step 4.
+Sarvam rents out ordinary numbers of the 11, 79 and 80 series. The number goes into `SARVAM_PHONE_NUMBER`.
 
 ## What LeadLocker already does
 
@@ -40,10 +41,10 @@ There is no setting for the number yet. It comes with the provider in step 4.
 | Within 7 days of the enquiry | Checked just before dialing |
 | Once for each lead | The database refuses a second call |
 | 10:00 to 19:00 | Checked just before dialing. A call that falls outside waits for 10:00 |
-| Do Not Disturb | Every number in `dnd_suppression` is skipped. **The national register is not loaded yet** (point 7) |
+| Do Not Disturb | Every number in `dnd_suppression` is skipped. If Sarvam reports that a number is on the national register, it is added. **The register itself is not loaded yet** (point 7) |
 | "Do not call me" | The number goes on the seller's list at once, and reminders stop |
 | Says that it is an AI | First sentence of every call |
-| Two minutes | We hang up after 120 seconds |
+| Two minutes | The maximum length set in Sarvam. If a call ever runs over, all AI calls stop until the owner allows them again |
 | Each action is recorded | In `events`, without names or phone numbers |
 
 ## Showing the records to an auditor

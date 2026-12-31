@@ -16,6 +16,7 @@ from sqlalchemy import func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app.config import get_settings
 from app.models import Call, DndSuppression, Event, Followup, Lead, Seller, SellerSettings
 from app.services import guards
 from app.services.call_answers import (
@@ -28,14 +29,24 @@ from app.services.call_answers import (
     outcome_of,
     summary,
 )
+from app.services.call_lock import broken_rule, may_call, stop_calls, stopped_because
 from app.services.lead_scoring import budget_left
 from app.services.llm import Answer, Llm
 from app.services.outbound import cancel_followups, lock_lead
 from app.services.scoring import NO_QUANTITY
-from app.services.voice import MAX_SECONDS, SCRIPT, CallResult, Turn, VoiceProvider
+from app.services.voice import (
+    MAX_SECONDS,
+    SCRIPT,
+    CallResult,
+    Dialing,
+    Turn,
+    VoiceError,
+    VoiceProvider,
+)
 
 log = logging.getLogger("arq.worker")
 CALL_BACK = ("qualified", "unclear")  # the seller should phone these buyers
+REPORT_LATE_AFTER = timedelta(minutes=4)
 LOST_AFTER = timedelta(minutes=10)  # longer than any call
 ON_THE_CALL, ON_A_TEST = "On the call: ", "On a test call: "
 
@@ -43,10 +54,7 @@ ON_THE_CALL, ON_A_TEST = "On the call: ", "On a test call: "
 class Called(NamedTuple):
     outcome: str  # a call status, "skipped", or why there was no call
     call_id: UUID | None = None  # set if the buyer said something
-
-
-def cost_of(provider: VoiceProvider, seconds: int) -> Decimal:
-    return provider.rupees_per_minute * seconds / 60
+    stopped: bool = False  # this call broke a rule, so no more calls go out
 
 
 def report_token(secret: str, call_id: UUID) -> str:
@@ -103,8 +111,12 @@ async def make_call(
             select(Seller).where(Seller.id == lead.seller_id).with_for_update(key_share=True)
         )
         ids = {"seller_id": seller.id, "lead_id": lead.id}
-        most = cost_of(voice, MAX_SECONDS) if voice else Decimal(0)
-        block = await guards.check_call(db, followup, lead, seller, voice is not None, most)
+        most = voice.cost(MAX_SECONDS) if voice else Decimal(0)
+        settings = get_settings()
+        available = voice is not None and may_call(settings, lead.buyer_phone)
+        block = await guards.check_call(db, followup, lead, seller, available, most)
+        if block is None and await stopped_because(db):
+            block = guards.Block("calls_stopped", timedelta(hours=1))
         if block:
             if block.retry_in:
                 followup.due_at = func.now() + block.retry_in
@@ -125,7 +137,10 @@ async def make_call(
         call_id, phone = call.id, lead.buyer_phone
         payload = {"script": SCRIPT, "call_id": str(call_id), "provider": voice.name}
         db.add(Event(**ids, type="call_placed", payload=payload))
+        token = report_token(settings.jwt_secret, call_id)
+        address = f"{settings.public_base_url.rstrip('/')}/webhooks/voice/{call_id}/{token}"
         metadata = {"seller": seller.company_name, "product": lead.product_asked}
+        metadata |= {"state": lead.buyer_state, "report_url": address}
         await db.commit()
 
     try:
@@ -133,7 +148,13 @@ async def make_call(
     except Exception as exc:  # whatever happened, there is no second attempt
         log.error("Call for lead %s failed: %s", ids["lead_id"], type(exc).__name__)
         result = CallResult("failed")
-    if result is None:
+    if isinstance(result, Dialing):
+        if result.call_id:
+            async with sessionmaker() as db:
+                await db.execute(
+                    update(Call).where(Call.id == call_id).values(provider_call_id=result.call_id)
+                )
+                await db.commit()
         return Called("dialing")
     return await finish_call(sessionmaker, voice, call_id, result) or Called("skipped")
 
@@ -145,9 +166,10 @@ async def finish_call(
     result: CallResult,
 ) -> Called | None:
     """Records how a call ended. None if that is known already: a result counts once."""
-    seconds = min(result.seconds, MAX_SECONDS)
+    broken = broken_rule(result)
+    seconds = result.seconds
     turns = list(result.transcript)
-    answers = by_rules(turns)
+    answers = fill_gaps(by_rules(turns), result.found or {}, turns)
     outcome = outcome_of(turns, answers)
     async with sessionmaker() as db:
         lead_id = await db.scalar(select(Call.lead_id).where(Call.id == call_id))
@@ -155,18 +177,23 @@ async def finish_call(
         if lead is None:  # deleted meanwhile
             return None
         call = await db.get(Call, call_id)
-        if call.status != "dialing":
-            return None
+        # A call that was given up as lost keeps its cost, and its result may still come
+        lost = call.status == "failed" and call.cost_rupees > 0
+        if call.status != "dialing" and not lost:
+            if not result.call_id or call.provider_call_id in (None, result.call_id):
+                return None
+            stopped = await stop_calls(db, "called_twice", call_id)
+            await db.commit()
+            return Called(call.status, stopped=stopped)
+        call.provider_call_id = call.provider_call_id or result.call_id
         ids = {"seller_id": lead.seller_id, "lead_id": lead.id}
-        if result.seconds > MAX_SECONDS:
-            log.error("Call %s was reported as %s seconds long", call_id, result.seconds)
-        cost = cost_of(voice, seconds)
+        cost = voice.cost(seconds)
         month = call.started_at.astimezone(guards.IST).date().replace(day=1)
         unused = seconds - MAX_SECONDS
         await guards.add_usage(db, lead.seller_id, "voice", month, unused, cost - call.cost_rupees)
         call.status = result.outcome
         if result.outcome == "answered":
-            call.status = "capped" if seconds == MAX_SECONDS else "completed"
+            call.status = "capped" if seconds >= MAX_SECONDS else "completed"
         call.outcome, call.seconds, call.cost_rupees = outcome, seconds, cost
         call.answers, call.turns = answers, [list(turn) for turn in turns]
         followup = await db.get(Followup, call.followup_id) if call.followup_id else None
@@ -174,10 +201,13 @@ async def finish_call(
             failed = call.status == "failed"
             followup.status = "failed" if failed else "sent"
             followup.cancelled_reason = "call_failed" if failed else None
-        if outcome == "no_calls":
+        if outcome == "no_calls" or result.dnd:
+            listed = {"seller_id": None, "reason": "dnd_registry"}  # the register is for everyone
+            if not result.dnd:
+                listed = {"seller_id": lead.seller_id, "reason": guards.NO_CALLS}
             await db.execute(
                 insert(DndSuppression)
-                .values(phone=lead.buyer_phone, seller_id=lead.seller_id, reason=guards.NO_CALLS)
+                .values(phone=lead.buyer_phone, **listed)
                 .on_conflict_do_nothing()
             )
         if outcome:  # the buyer has answered, so the automatic questions stop
@@ -189,8 +219,9 @@ async def finish_call(
         payload["tell"] = outcome in CALL_BACK
         db.add(Event(**ids, type="call_ended", payload=payload))
         status = call.status
+        stopped = bool(broken) and await stop_calls(db, broken, call_id)
         await db.commit()
-    return Called(status, call_id if outcome else None)
+    return Called(status, call_id if outcome else None, stopped)
 
 
 async def read_answers(
@@ -247,6 +278,32 @@ def put_on_lead(lead: Lead, answers: Answers, simulated: bool) -> None:
     source = ON_A_TEST if simulated else ON_THE_CALL
     parts = [source + summary(answers), earlier and f"Enquiry: {earlier}"]
     lead.score_reason = ". ".join(filter(None, parts))
+
+
+async def recover_calls(
+    sessionmaker: async_sessionmaker[AsyncSession], voice: VoiceProvider
+) -> list[Called]:
+    """Asks the provider about calls that should be over but were never reported."""
+    async with sessionmaker() as db:
+        late = await db.execute(
+            select(Call.id, Call.provider_call_id, Call.started_at).where(
+                Call.status == "dialing",
+                Call.provider == voice.name,
+                Call.provider_call_id.is_not(None),
+                Call.started_at < func.now() - REPORT_LATE_AFTER,
+            )
+        )
+        late = late.all()
+    done = []
+    for call_id, provider_call_id, started_at in late:
+        try:
+            result = await voice.look_up(provider_call_id, started_at)
+        except VoiceError as exc:
+            log.warning("Could not look up call %s: %s", call_id, exc)
+            continue
+        if result:
+            done.append(await finish_call(sessionmaker, voice, call_id, result))
+    return [called for called in done if called]
 
 
 async def close_lost_calls(db: AsyncSession) -> None:

@@ -1,4 +1,7 @@
-"""Make a lead's planned AI call now. Only works with VOICE_BACKEND=mock; nobody is phoned.
+"""Make a lead's planned AI call now, instead of waiting.
+
+With VOICE_BACKEND=mock nobody is phoned. With "sarvam" this really calls, so it only accepts
+the numbers in VOICE_TEST_NUMBERS.
 
 docker compose exec api python -m app.dev_call +915550100114
 
@@ -18,8 +21,9 @@ from app.services.guards import VOICE_CALL
 
 async def main(phone: str) -> None:
     settings = get_settings()
-    if settings.voice_backend != "mock":
-        raise SystemExit("This only works with VOICE_BACKEND=mock")
+    real = settings.voice_backend == "sarvam" and phone in settings.test_numbers
+    if settings.voice_backend != "mock" and not real:
+        raise SystemExit("With a real provider, only numbers in VOICE_TEST_NUMBERS can be called")
     engine = make_engine(settings.database_url)
     async with make_sessionmaker(engine)() as db:
         planned = await db.scalar(

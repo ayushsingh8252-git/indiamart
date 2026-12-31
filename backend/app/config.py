@@ -1,4 +1,5 @@
 import base64
+from datetime import date, timedelta
 from decimal import Decimal
 from functools import lru_cache
 from pathlib import Path
@@ -26,8 +27,18 @@ class Settings(BaseSettings):
     owner_email: str = ""
     # "mock" pretends to send, so never use it on a server
     whatsapp_backend: Literal["disabled", "mock", "meta"] = "disabled"
-    # AI calls. "mock" phones nobody. No real provider until the DLT registration is done
-    voice_backend: Literal["disabled", "mock"] = "disabled"
+    # AI calls. "mock" phones nobody. "sarvam" phones only the test numbers, until
+    # VOICE_DECLARED_ON says when the calls were declared to the phone operator
+    voice_backend: Literal["disabled", "mock", "sarvam"] = "disabled"
+    voice_declared_on: date | None = None
+    voice_test_numbers: str = Field(default="", pattern=r"^(\+91[6-9]\d{9}(\s*,\s*|$))*$")
+    sarvam_api_key: str = ""
+    sarvam_org_id: str = Field(default="", pattern=r"^[\w-]*$")
+    sarvam_workspace_id: str = Field(default="", pattern=r"^[\w-]*$")
+    sarvam_agent_id: str = Field(default="", pattern=r"^[\w-]*$")
+    sarvam_agent_version: int = Field(default=1, ge=1)
+    sarvam_connection_id: str = ""
+    sarvam_phone_number: str = Field(default="", pattern=r"^(\+91\d{8,12})?$")
     meta_app_id: str = Field(default="", pattern=r"^\d*$")  # to upload the sample PDF
     meta_app_secret: str = ""
     meta_verify_token: str = ""
@@ -46,6 +57,33 @@ class Settings(BaseSettings):
     gemini_model: str = "gemini-3.5-flash-lite"
     # For the monthly budget only; set a little high, so the cap is reached early, not late
     rupees_per_usd: Decimal = Field(default=Decimal(95), gt=0)
+
+    @field_validator("voice_declared_on", "sarvam_agent_version", mode="before")
+    @classmethod
+    def empty_means_missing(cls, value: object, info) -> object:
+        return cls.model_fields[info.field_name].default if value == "" else value
+
+    @property
+    def test_numbers(self) -> set[str]:
+        """Phones of LeadLocker's own people, for trying real calls before they are declared."""
+        return set(self.voice_test_numbers.replace(" ", "").split(",")) - {""}
+
+    @model_validator(mode="after")
+    def check_sarvam(self) -> Self:
+        needed = ("api_key", "org_id", "workspace_id", "agent_id", "connection_id", "phone_number")
+        if self.voice_backend == "sarvam":
+            missing = [n.upper() for n in needed if not getattr(self, f"sarvam_{n}")]
+            if missing:
+                raise ValueError(f"VOICE_BACKEND=sarvam needs SARVAM_{', SARVAM_'.join(missing)}")
+            if not self.public_base_url.startswith("https://"):
+                raise ValueError("VOICE_BACKEND=sarvam needs an https:// PUBLIC_BASE_URL")
+            if self.voice_declared_on and self.whatsapp_backend == "mock":
+                # Buyers would be phoned about a message they never got
+                raise ValueError("VOICE_DECLARED_ON cannot be used with WHATSAPP_BACKEND=mock")
+        # A day of slack, because the server may run on another clock than India
+        if self.voice_declared_on and self.voice_declared_on > date.today() + timedelta(days=1):
+            raise ValueError("VOICE_DECLARED_ON is in the future")
+        return self
 
     @field_validator("groq_model", "gemini_model", mode="before")
     @classmethod

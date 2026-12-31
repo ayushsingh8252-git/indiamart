@@ -233,6 +233,7 @@ class Call(Base):
         ForeignKey("followups.id", ondelete="SET NULL")
     )
     provider: Mapped[Str]  # "mock" means simulated: nobody was phoned
+    provider_call_id: Mapped[Str | None]
     # dialing | completed | capped (stopped after two minutes) | no_answer | busy | failed
     status: Mapped[Str] = mapped_column(server_default="dialing")
     # qualified | unclear | not_interested | no_calls. Empty if the buyer said nothing

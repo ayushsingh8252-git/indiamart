@@ -84,6 +84,7 @@ async def receive_call_result(call_id: UUID, token: str, request: Request) -> di
     voice = make_voice(settings)
     if voice is None:
         raise HTTPException(404, "unknown_address")
+    await voice.close()  # only used to read the report
     raw = await read_body(request)
     try:
         report = json.loads(raw or "")
@@ -94,9 +95,12 @@ async def receive_call_result(call_id: UUID, token: str, request: Request) -> di
         log.error("Unreadable result for call %s: %s", call_id, type(exc).__name__)
         raise HTTPException(422, "unreadable") from None
     called = await finish_call(state.sessionmaker, voice, call_id, result)
-    if called and called.call_id:
+    if called:
         try:
-            await state.redis.enqueue_job("read_call", str(called.call_id))
+            if called.stopped:
+                await state.redis.enqueue_job("tell_owner_calls_stopped")
+            if called.call_id:
+                await state.redis.enqueue_job("read_call", str(called.call_id))
         except (RedisError, OSError) as exc:
             # The seller is still told: queue_missed_alerts looks for ended calls
             log.warning("Call saved but not queued: %s", type(exc).__name__)

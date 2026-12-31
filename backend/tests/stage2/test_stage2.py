@@ -21,7 +21,7 @@ from app.models import (
 )
 from app.services import guards
 from app.services.calls import report_token
-from app.services.voice import NO_PRICE, SCRIPT, CallResult, MockVoice, script_lines
+from app.services.voice import NO_PRICE, SCRIPT, CallResult, Dialing, MockVoice, script_lines
 from tests.test_calls import (  # noqa: F401  fixtures
     GOOD,
     FakeVoice,
@@ -112,7 +112,7 @@ async def test_reply_cancels_the_planned_call(silent, ctx):  # noqa: F811
 @pytest.fixture
 async def waiting(silent, ctx):  # noqa: F811
     """A call whose result has not come yet, and a way to report it."""
-    ctx["voice"].result = None
+    ctx["voice"].result = Dialing()
     await due_now(ctx, "voice_call")
     [call] = await rows(Call)
     assert call.status == "dialing"
@@ -133,8 +133,11 @@ async def waiting(silent, ctx):  # noqa: F811
 async def test_2_minute_hard_cap(waiting):
     assert (await waiting(duration=180)).status_code == 200
     [call] = await rows(Call)
-    assert (call.status, call.seconds, call.cost_rupees) == ("capped", 120, 7)
-    assert await voice_cost() == 7
+    assert (call.status, call.seconds, call.cost_rupees) == ("capped", 180, Decimal("10.5"))
+    assert await voice_cost() == Decimal("10.5")  # what it really cost
+    # No provider may run over: that stops every AI call
+    [stopped] = [e for e in await rows(Event) if e.type == "calls_stopped"]
+    assert stopped.payload == {"reason": "too_long", "call_id": str(call.id)}
 
 
 async def test_dnd_check(silent, ctx):  # noqa: F811

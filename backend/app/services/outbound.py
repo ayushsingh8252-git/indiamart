@@ -29,6 +29,7 @@ from app.models import (
     WaTemplate,
 )
 from app.services import guards
+from app.services.call_lock import may_call
 from app.services.catalogue import find_price
 from app.services.templates import (
     PDF_TEMPLATES,
@@ -112,7 +113,7 @@ async def schedule_chases(db: AsyncSession, lead: Lead, first_reply: Followup) -
 
 async def schedule_call(db: AsyncSession, lead: Lead, first_reply: Followup) -> None:
     """If the first message stays unanswered, an AI assistant phones once."""
-    if get_settings().voice_backend == "disabled" or lead.tier not in ("hot", "warm"):
+    if not may_call(get_settings(), lead.buyer_phone) or lead.tier not in ("hot", "warm"):
         return
     settings = await db.get(SellerSettings, lead.seller_id)
     if not (settings and settings.voice_enabled) or lead.status != "first_sent":

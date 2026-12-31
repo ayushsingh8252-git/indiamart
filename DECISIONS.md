@@ -32,6 +32,20 @@ Where the spec was unclear, outdated or in conflict, this is what we do instead.
 | 9 | When to call | Changed in step 3: 4 hours after the first message with no reply |
 | 12 | Landing page | "17 of 40" is shown as an example. "Works with" is plain text, with no logos until permission is given |
 
+## Step 4 after Phase 9: Sarvam
+
+- **Locked by a date.** `VOICE_BACKEND=sarvam` alone only reaches the numbers in `VOICE_TEST_NUMBERS`. Buyers can be called once `VOICE_DECLARED_ON` holds the day the operator confirmed the declaration.
+- **Two minutes:** Sarvam has no way to hang up from outside, so the limit is a setting of its agent. If a call lasts more than 121 seconds, all AI calls stop until the owner allows them again. One second is tolerated, because the length is rounded up.
+- **The same stop applies** if the assistant does not say that it is an AI, names a price, a buyer is called twice, or Sarvam refuses a call. A false alarm only delays calls; a missed one breaks Section 1. Planned calls wait, and sellers see "not ready".
+- **The stop is kept in `events`**, without a table of its own.
+- **Real length and cost are stored**, even above two minutes. So the ₹300 can be passed by the one call that runs over.
+- **New column `calls.provider_call_id`**, from the owner's Stage 2 schema.
+- **No second attempt after a timeout or a server error:** the phone may be ringing. Its cost stays counted until a result comes.
+- **Lost results** are looked up at Sarvam after 4 minutes. A call is closed after 10, but a later result is still used.
+- **Questions are recognised by keywords**, because the real assistant uses its own words and Sarvam sends an English translation. What Sarvam's own model found is only used if the buyer said it.
+- **First sentence in Hindi** for buyers in Hindi-speaking states, Gujarat and Maharashtra, otherwise English. After that the assistant follows the buyer.
+- **National Do Not Disturb:** if Sarvam reports it, the number is blocked for calls by all sellers. WhatsApp answers to the buyer's own enquiry go on.
+
 ## Step 3 after Phase 9: calls
 
 This follows the owner's Stage 2 prompt. Where it differs:

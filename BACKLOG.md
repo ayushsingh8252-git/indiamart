@@ -17,5 +17,5 @@ Not being built now.
 - **A switch for payment reminders:** `payment_reminder_enabled` works, but there is no settings page yet.
 - **Part payments:** an invoice is either paid or not. The buyer's message is passed on to the seller.
 - **Changing an invoice:** today it must be deleted and added again.
-- **AI calls in Hindi and Gujarati:** the script is in English only.
+- **AI calls in Gujarati and other languages:** the assistant speaks Hindi and English.
 - **National Do Not Disturb register:** calls respect our own list, but the register itself is not loaded. See `docs/dlt_setup.md`.

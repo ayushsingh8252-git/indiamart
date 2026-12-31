@@ -2,7 +2,7 @@
 
 Helps IndiaMART sellers reply to every lead and chase every quote and payment on WhatsApp.
 
-**Status: Phase 9, plus the simple experience and the Quotes, Payments and AI calls pages.** Sellers start on a "Today" page that lists who to call and which payments to check, and says whether everything is working. If a good lead does not answer on WhatsApp within 4 hours, an AI assistant can phone the buyer once and note the quantity, city, date, budget and type of order. Calls are simulated: nobody is phoned. They are off until the seller switches them on. Sellers add invoices, and LeadLocker reminds the buyer 1 day before the due date, on the day, and 7 and 15 days after. It reads answers such as "paid" or "will pay on Monday", and shows the rupees recovered. Sellers also add the quotes they send, by PDF or by hand, and LeadLocker reminds the buyer on days 2, 4, 7 and 14. Sellers see their numbers and leads on a dashboard, and can act on each lead. Each new lead gets a quality score (hot, warm or cold, with a reason), a first WhatsApp reply, and reminders on days 1, 3 and 7. Any answer from the buyer cancels the reminders and alerts the seller. Locally, WhatsApp is simulated.
+**Status: Phase 9, plus the simple experience and the Quotes, Payments and AI calls pages.** Sellers start on a "Today" page that lists who to call and which payments to check, and says whether everything is working. If a good lead does not answer on WhatsApp within 4 hours, an AI assistant can phone the buyer once and note the quantity, city, date, budget and type of order. Locally, calls are simulated: nobody is phoned. Real calls through Sarvam are built but locked. They are off until the seller switches them on. Sellers add invoices, and LeadLocker reminds the buyer 1 day before the due date, on the day, and 7 and 15 days after. It reads answers such as "paid" or "will pay on Monday", and shows the rupees recovered. Sellers also add the quotes they send, by PDF or by hand, and LeadLocker reminds the buyer on days 2, 4, 7 and 14. Sellers see their numbers and leads on a dashboard, and can act on each lead. Each new lead gets a quality score (hot, warm or cold, with a reason), a first WhatsApp reply, and reminders on days 1, 3 and 7. Any answer from the buyer cancels the reminders and alerts the seller. Locally, WhatsApp is simulated.
 
 ## Run it
 
@@ -72,7 +72,11 @@ Calls are off for new sellers until they turn them on under "AI calls". You can 
 docker compose exec api python -m app.voice_access seller@example.com on
 ```
 
-What must happen before real buyers can be called is in [docs/dlt_setup.md](docs/dlt_setup.md).
+Real calls are explained in [docs/sarvam_setup.md](docs/sarvam_setup.md), and what must happen before real buyers can be called in [docs/dlt_setup.md](docs/dlt_setup.md). To see whether calls can go out, or to stop all of them:
+
+```sh
+docker compose exec api python -m app.calls_lock status   # or stop, resume
+```
 
 ## Send yourself a test lead
 
@@ -162,6 +166,7 @@ On a server, set `BUILD_TARGET=prod` in `.env` to leave out the tests and test t
 - `backend/migrations/`: database changes
 - `frontend/app/`, `frontend/components/`: pages and components
 - `frontend/i18n/`: all user-facing text, English and Hindi. The build fails if Hindi is missing a key
+- `docs/sarvam_setup.md`: real AI calls through Sarvam
 - `docs/dlt_setup.md`: what to do before AI calls may reach real buyers
 - `DECISIONS.md`: choices made where the spec was unclear, wrong or in conflict
 - `BACKLOG.md`: ideas not being built now

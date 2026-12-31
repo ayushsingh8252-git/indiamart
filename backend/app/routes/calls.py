@@ -10,6 +10,7 @@ from sqlalchemy import func, select
 from app.deps import Config, CurrentSeller, Db
 from app.models import Call, Followup, Lead, SellerSettings
 from app.routes.leads import PAGE_SIZE, CallOut, LeadBrief
+from app.services.call_lock import open_to_buyers, stopped_because
 from app.services.calls import switch_calls
 from app.services.guards import VOICE_CALL
 
@@ -73,14 +74,14 @@ async def list_calls(
         "planned": count,
         "next_call": following,
         "on": bool(settings and settings.voice_enabled),
-        "available": config.voice_backend != "disabled",
+        "available": open_to_buyers(config) and not await stopped_because(db),
         "simulated": config.voice_backend == "mock",
     }
 
 
 @router.post("/calls/switch", status_code=204)
 async def switch(data: SwitchIn, seller: CurrentSeller, db: Db, config: Config) -> None:
-    if data.on and config.voice_backend == "disabled":
+    if data.on and not open_to_buyers(config):
         raise HTTPException(409, "calls_not_available")
     await switch_calls(db, seller.id, data.on, "seller")
     await db.commit()

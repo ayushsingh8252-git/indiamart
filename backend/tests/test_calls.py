@@ -34,9 +34,10 @@ from app.services.voice import (
     RING_SECONDS,
     SCRIPT,
     CallResult,
+    Dialing,
     MockVoice,
     VoiceError,
-    VoiceProvider,
+    WatchedVoice,
     make_voice,
     script_lines,
 )
@@ -121,7 +122,7 @@ class JumpingLoop(asyncio.SelectorEventLoop):
         return self.now
 
 
-class SlowVoice(VoiceProvider):
+class SlowVoice(WatchedVoice):
     rupees_per_minute = Decimal("3.00")
 
     def __init__(self, ring=5, talk=1000, answer="answered", error=None, stuck=0):
@@ -200,12 +201,9 @@ def test_when_the_provider_fails():
     assert len(voice.hung_up) == 1  # tried again until it worked
 
 
-def test_no_real_provider_can_be_switched_on(monkeypatch):
+def test_no_provider_if_switched_off(monkeypatch):
     monkeypatch.setenv("VOICE_BACKEND", "disabled")
     assert make_voice(Settings()) is None
-    monkeypatch.setenv("VOICE_BACKEND", "sarvam")
-    with pytest.raises(ValueError):
-        Settings()
 
 
 # --- What the buyer said
@@ -766,7 +764,7 @@ async def test_a_vague_talk_still_asks_the_seller_to_call(silent, wa, ctx):
 
 
 async def test_a_call_is_closed_if_the_worker_stops(silent, ctx):
-    ctx["voice"].result = None  # nothing comes back
+    ctx["voice"].result = Dialing()  # nothing comes back
     await due_now(ctx, "voice_call")
     assert [c.status for c in await rows(Call)] == ["dialing"]
     await queue_due_followups(ctx)

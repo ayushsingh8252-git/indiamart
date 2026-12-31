@@ -34,7 +34,7 @@ from app.sample_pdf import make_pdf
 from app.security import encrypt, hash_password
 from app.services.call_answers import by_rules as read_answers
 from app.services.call_answers import outcome_of
-from app.services.calls import CALL_BACK, cost_of, put_on_lead
+from app.services.calls import CALL_BACK, put_on_lead
 from app.services.guards import (
     CALL_AFTER,
     CALL_HOURS,
@@ -253,7 +253,7 @@ async def add_demo_calls(db, seller: Seller, leads: list[Lead], now) -> None:
             outcome=outcome,
             started_at=at,
             seconds=seconds,
-            cost_rupees=cost_of(voice, seconds),
+            cost_rupees=voice.cost(seconds),
             answers=answers,
             turns=[list(turn) for turn in turns],
         )

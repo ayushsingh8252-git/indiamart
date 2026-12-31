@@ -22,7 +22,14 @@ from app.services.alerts import (
     replies_without_alert,
     without_alert,
 )
-from app.services.calls import close_lost_calls, make_call, read_answers
+from app.services.call_lock import REASONS, stopped_because
+from app.services.calls import (
+    Called,
+    close_lost_calls,
+    make_call,
+    read_answers,
+    recover_calls,
+)
 from app.services.guards import IST, VOICE_CALL
 from app.services.lead_scoring import score_lead
 from app.services.llm import make_llm
@@ -148,8 +155,35 @@ async def alert_seller_of_payment(ctx: dict, lead_id: str) -> None:
 
 async def call_lead(ctx: dict, followup_id: str) -> None:
     called = await make_call(ctx["sessionmaker"], ctx["voice"], UUID(followup_id))
+    await after_call(ctx, called)
+
+
+async def after_call(ctx: dict, called: Called) -> None:
+    if called.stopped:
+        await tell_owner_calls_stopped(ctx)
     if called.call_id:
         await read_call(ctx, str(called.call_id))
+
+
+async def recover_lost_calls(ctx: dict) -> None:
+    if ctx["voice"]:
+        for called in await recover_calls(ctx["sessionmaker"], ctx["voice"]):
+            await after_call(ctx, called)
+
+
+async def tell_owner_calls_stopped(ctx: dict) -> None:
+    async with ctx["sessionmaker"]() as db:
+        reason = await stopped_because(db)
+    if reason is None:
+        return
+    text = (
+        f"{REASONS[reason]}\nNo more AI calls go out for any seller.\n"
+        "Once the cause is fixed, run: docker compose exec api python -m app.calls_lock resume\n"
+    )
+    log.error("AI calls are stopped: %s", reason)
+    owner = get_settings().owner_email
+    if not owner or not await ctx["email"].send(owner, "AI calls have been stopped", text):
+        log.error("The owner was not told that AI calls are stopped; no email was sent")
 
 
 async def read_call(ctx: dict, call_id: str) -> None:
@@ -312,6 +346,8 @@ async def startup(ctx: dict) -> None:
 
 async def shutdown(ctx: dict) -> None:
     await ctx["llm"].close()
+    if ctx["voice"]:
+        await ctx["voice"].close()
     await ctx["whatsapp"].close()
     await ctx["engine"].dispose()
 
@@ -329,6 +365,7 @@ class WorkerSettings:
         alert_seller_of_payment,
         call_lead,
         read_call,
+        tell_owner_calls_stopped,
         alert_seller_of_call,
         sync_seller_templates,
     ]
@@ -337,6 +374,7 @@ class WorkerSettings:
         cron(queue_unscored_leads, second=15),
         cron(queue_due_followups, second=30),
         cron(queue_missed_alerts, second=45),
+        cron(recover_lost_calls, second=50),
         cron(sync_waiting_templates, minute={5, 15, 25, 35, 45, 55}),
         cron(warn_silent_feeds, hour=9, minute=0),
         cron(delete_old_raw_leads, hour=3, minute=0),

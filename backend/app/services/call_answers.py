@@ -10,7 +10,7 @@ from typing import Any
 
 from app.services.places import places_in
 from app.services.scoring import find_quantity, number_words_in, numbers_in, redact, western_digits
-from app.services.voice import CLOSING, OPENING, QUESTIONS, Turn
+from app.services.voice import QUESTIONS, Turn
 
 PROMPT = (Path(__file__).parent.parent / "prompts" / "call_answers.txt").read_text("utf-8")
 NEEDED_BY = {"this_week": "this week", "this_month": "this month", "later": "later"}
@@ -35,12 +35,24 @@ def _norm(text: str) -> str:
     return " ".join(western_digits(text).casefold().split())
 
 
-# The part of each line that has no names in it, to recognise it in a transcript
+# How to recognise each question. The assistant uses its own words, in the buyer's language,
+# and what we get may be a translation of that
 _ASKED = {
-    name: _norm(re.split(r"\{\w+\}", line)[-1]).split(". ")[-1]
-    for name, line in {"opening": OPENING, **QUESTIONS}.items()
+    "opening": re.compile(r"\bai assistant\b|\bgood time\b|\bspeak (?:now|for)\b|असिस्टेंट"),
+    "quantity": re.compile(r"\bquantity\b|\bhow (?:much|many)\b|मात्रा|कितन[ाीे]"),
+    "city": re.compile(
+        r"\b(?:which|what) (?:city|place|location)\b|\bwhere\b.*\bdeliver|"
+        r"\bdeliver\w*\b.*\b(?:where|city|location)\b|किस शहर|कौन से शहर|कहां|कहाँ"
+    ),
+    "needed_by": re.compile(
+        r"\bwhen\b.*\b(?:need|require|want|deliver)|\bby when\b|\bhow soon\b|कब तक|कब चाहिए"
+    ),
+    "budget": re.compile(r"\bbudget\b|\bprice range\b|बजट"),
+    "order_type": re.compile(
+        r"\bone[- ]time\b|\bregular (?:supply|order|basis)|एक बार|नियमित|रेगुलर"
+    ),
 }
-_CLOSING = _norm(CLOSING)
+_CLOSING = re.compile(r"\b(?:will|shall) (?:call|contact) you\b|कॉल करेंगे")
 _WHEN = {
     "this_week": re.compile(
         r"\bthis week\b|\btoday\b|\btomorrow\b|\burgent(?:ly)?\b|\bimmediate(?:ly)?\b|"
@@ -86,9 +98,15 @@ def by_question(turns: list[Turn]) -> Answers:
     current, found = None, {}
     for who, text in turns:
         if who == "ai":
-            asked = [name for name, part in _ASKED.items() if part in _norm(text)]
+            text = _norm(text)
+            # The last question counts: "500 kg, noted. Where should we deliver it?"
+            asked = [
+                (match.start(), name)
+                for name, pattern in _ASKED.items()
+                for match in pattern.finditer(text)
+            ]
             # After a remark, such as "our executive will tell you the price", the question stands
-            current = asked[-1] if asked else None if _CLOSING in _norm(text) else current
+            current = max(asked)[1] if asked else None if _CLOSING.search(text) else current
         elif current and text.strip():
             found[current] = f"{found.get(current, '')} {text.strip()}".strip()
     return found
@@ -109,7 +127,10 @@ def outcome_of(turns: list[Turn], answers: Answers) -> str | None:
         return "qualified"
     if _NOT_INTERESTED.search(text):
         return "not_interested"
-    return "unclear" if by_question(turns) else None
+    # Two answers are a talk, even if we do not recognise the questions
+    spoke = [text for who, text in turns if who == "buyer" and _norm(text)]
+    talked = len(spoke) > 1 and any(who == "ai" for who, _ in turns)
+    return "unclear" if by_question(turns) or talked else None
 
 
 def _one_of(patterns: dict[str, re.Pattern], text: str) -> str | None:
