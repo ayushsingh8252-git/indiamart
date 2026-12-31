@@ -2,7 +2,7 @@ import Link from "next/link";
 
 import { updateLead } from "@/app/actions";
 import { ActionForm } from "@/components/action-form";
-import { ContactLinks } from "@/components/contact-links";
+import { CallLink, WhatsAppLink } from "@/components/contact-links";
 import { ScoreBadge, StatusLabel } from "@/components/lead-badges";
 import { buttonVariants } from "@/components/ui/button";
 import type { Lead } from "@/lib/api";
@@ -50,22 +50,26 @@ export async function LeadList({ leads }: { leads: Lead[] }) {
               </span>
             </p>
           </div>
-          <div className="grid grid-cols-2 gap-2 lg:w-72">
-            {lead.buyer_phone && <ContactLinks id={lead.id} phone={lead.buyer_phone} />}
-            {!["won", "lost", "spam"].includes(lead.status) && (
-              <>
+          <div className="flex flex-col gap-2 lg:w-56">
+            {lead.buyer_phone && <CallLink id={lead.id} phone={lead.buyer_phone} />}
+            <details className="rounded-lg border border-border px-3">
+              <summary className="min-h-11 cursor-pointer py-2.5 font-medium">{t("lead.more")}</summary>
+              <div className="flex flex-col gap-2 pt-1 pb-3">
+                {lead.buyer_phone && <WhatsAppLink id={lead.id} phone={lead.buyer_phone} />}
                 <Link
-                  href={`/leads/${lead.id}#quotes`}
+                  href={`/leads/${lead.id}`}
                   className={cn(buttonVariants({ variant: "secondary" }), "px-3 text-center")}
                 >
-                  {t("quote.add")}
+                  {t("task.open")}
                 </Link>
-                <ActionForm action={updateLead} submit="lead.won" variant="secondary">
-                  <input type="hidden" name="id" value={lead.id} />
-                  <input type="hidden" name="do" value="won" />
-                </ActionForm>
-              </>
-            )}
+                {!["won", "lost", "spam"].includes(lead.status) && (
+                  <ActionForm action={updateLead} submit="lead.won" variant="secondary">
+                    <input type="hidden" name="id" value={lead.id} />
+                    <input type="hidden" name="do" value="won" />
+                  </ActionForm>
+                )}
+              </div>
+            </details>
           </div>
         </li>
       ))}

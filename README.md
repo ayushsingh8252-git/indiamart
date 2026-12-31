@@ -2,7 +2,7 @@
 
 Helps IndiaMART sellers reply to every lead and chase every quote and payment on WhatsApp.
 
-**Status: Phase 9.** If a good lead does not answer on WhatsApp, an AI assistant can phone the buyer once and note the quantity, city, date, budget and type of order. Calls are simulated: nobody is phoned, and they are off for every seller until allowed. Sellers add invoices, and LeadLocker reminds the buyer 1 day before the due date, on the day, and 7 and 15 days after. It reads answers such as "paid" or "will pay on Monday", and shows the rupees recovered. Sellers also add the quotes they send, by PDF or by hand, and LeadLocker reminds the buyer on days 2, 4, 7 and 14. Sellers see their numbers and leads on a dashboard, and can act on each lead. Each new lead gets a quality score (hot, warm or cold, with a reason), a first WhatsApp reply, and reminders on days 1, 3 and 7. Any answer from the buyer cancels the reminders and alerts the seller. Locally, WhatsApp is simulated.
+**Status: Phase 9, plus the simple experience.** Sellers start on a "Today" page that lists who to call and which payments to check, and says whether everything is working. If a good lead does not answer on WhatsApp, an AI assistant can phone the buyer once and note the quantity, city, date, budget and type of order. Calls are simulated: nobody is phoned, and they are off for every seller until allowed. Sellers add invoices, and LeadLocker reminds the buyer 1 day before the due date, on the day, and 7 and 15 days after. It reads answers such as "paid" or "will pay on Monday", and shows the rupees recovered. Sellers also add the quotes they send, by PDF or by hand, and LeadLocker reminds the buyer on days 2, 4, 7 and 14. Sellers see their numbers and leads on a dashboard, and can act on each lead. Each new lead gets a quality score (hot, warm or cold, with a reason), a first WhatsApp reply, and reminders on days 1, 3 and 7. Any answer from the buyer cancels the reminders and alerts the seller. Locally, WhatsApp is simulated.
 
 ## Run it
 
@@ -92,6 +92,10 @@ With `WHATSAPP_BACKEND=mock` (the local default) nothing is really sent.
    ```sh
    docker compose exec api python -m app.dev_reply +919999999999 "Yes, need 500 kg"
    ```
+
+## When a seller asks for WhatsApp
+
+Sellers only enter their number and tap "Set it up for me". Put your own address in `OWNER_EMAIL` to be told by email (this needs an email provider; locally the email appears in the worker log). The IDs and token go under "I have my WhatsApp details from Meta" in that seller's account.
 
 ## Turn on AI scoring
 

@@ -1,4 +1,4 @@
-import { CirclePlay } from "lucide-react";
+import { CircleCheck, CirclePlay } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
@@ -8,11 +8,14 @@ import { ConnectionTest } from "@/components/connection-test";
 import { CopyField } from "@/components/copy-field";
 import { HelpLink } from "@/components/help-link";
 import { Card, Page } from "@/components/page";
-import { Field, Input, Textarea } from "@/components/ui/field";
+import { Field, Input, Select, Textarea } from "@/components/ui/field";
 import { WhatsAppStatus } from "@/components/whatsapp-status";
 import { getWhatsApp, requireSeller, type Seller } from "@/lib/api";
 import { getTranslator } from "@/lib/i18n";
-import { STATES, STEPS, type Step } from "@/lib/options";
+import { CATEGORIES, STATES, STEPS, type Step } from "@/lib/options";
+
+const folded = "rounded-lg border border-border px-4 py-1";
+const summary = "min-h-11 cursor-pointer py-2.5 font-medium";
 
 async function StepForm({ step, seller }: { step: Step; seller: Seller }) {
   const t = await getTranslator();
@@ -35,6 +38,19 @@ async function StepForm({ step, seller }: { step: Step; seller: Seller }) {
   }
   if (step === "wa") {
     const { connected } = await getWhatsApp();
+    const numberForm = (variant?: "secondary") => (
+      <ActionForm action={saveWhatsApp} submit="whatsapp.request" variant={variant}>
+        <Field label={t("onboarding.wa.number")} hint={t("onboarding.wa.hint")}>
+          <Input
+            name="wa_number"
+            type="tel"
+            placeholder="98250 12345"
+            defaultValue={seller.wa_number ?? ""}
+            required
+          />
+        </Field>
+      </ActionForm>
+    );
     return (
       <>
         {connected ? (
@@ -44,21 +60,28 @@ async function StepForm({ step, seller }: { step: Step; seller: Seller }) {
               <input type="hidden" name="step" value="wa" />
             </ActionForm>
           </>
+        ) : seller.wa_number ? (
+          <>
+            <div className="flex gap-3 rounded-lg bg-success/10 p-3">
+              <CircleCheck aria-hidden className="size-6 shrink-0 text-success" />
+              <div>
+                <p className="font-medium">{t("whatsapp.requested")}</p>
+                <p>{t("whatsapp.requested.body").replace("{number}", seller.wa_number)}</p>
+              </div>
+            </div>
+            <ActionForm action={nextStep} submit="onboarding.continue">
+              <input type="hidden" name="step" value="wa" />
+            </ActionForm>
+            <details className={folded}>
+              <summary className={summary}>{t("whatsapp.other_number")}</summary>
+              <div className="mt-2 mb-4">{numberForm("secondary")}</div>
+            </details>
+          </>
         ) : (
-          <ActionForm action={saveWhatsApp} submit="onboarding.save">
-            <Field label={t("onboarding.wa.number")} hint={t("onboarding.wa.hint")}>
-              <Input
-                name="wa_number"
-                type="tel"
-                placeholder="98250 12345"
-                defaultValue={seller.wa_number ?? ""}
-                required
-              />
-            </Field>
-          </ActionForm>
+          numberForm()
         )}
-        <details className="rounded-lg border border-border px-4 py-1">
-          <summary className="min-h-11 cursor-pointer py-2.5 font-medium">
+        <details className={folded}>
+          <summary className={summary}>
             {t(connected ? "whatsapp.change" : "whatsapp.have_details")}
           </summary>
           <p className="mb-4 text-muted-foreground">{t("whatsapp.details_hint")}</p>
@@ -91,34 +114,45 @@ async function StepForm({ step, seller }: { step: Step; seller: Seller }) {
           required
         />
       </Field>
-      <fieldset>
-        <legend className="font-medium">{t("onboarding.catalogue.states")}</legend>
-        <p className="mt-1.5 text-muted-foreground">{t("onboarding.catalogue.states_hint")}</p>
-        <div className="mt-2 max-h-64 overflow-y-auto rounded-lg border border-input px-3">
-          {STATES.map((state) => (
-            <label key={state} className="flex min-h-11 items-center gap-3">
-              <input
-                type="checkbox"
-                name="delivery_states"
-                value={state}
-                defaultChecked={seller.delivery_states.includes(state)}
-                className="size-5 shrink-0 accent-primary"
-              />
-              {t(`state.${state}`)}
-            </label>
-          ))}
+      <details className={folded}>
+        <summary className={summary}>{t("onboarding.catalogue.more")}</summary>
+        <div className="mt-2 mb-4 flex flex-col gap-4">
+          <Field label={t("field.category")}>
+            <Select name="category" defaultValue={seller.category}>
+              {CATEGORIES.map((c) => (
+                <option key={c} value={c}>
+                  {t(`category.${c}`)}
+                </option>
+              ))}
+            </Select>
+          </Field>
+          <fieldset>
+            <legend className="font-medium">{t("onboarding.catalogue.states")}</legend>
+            <p className="mt-1.5 text-muted-foreground">{t("onboarding.catalogue.states_hint")}</p>
+            <div className="mt-2 max-h-64 overflow-y-auto rounded-lg border border-input px-3">
+              {STATES.map((state) => (
+                <label key={state} className="flex min-h-11 items-center gap-3">
+                  <input
+                    type="checkbox"
+                    name="delivery_states"
+                    value={state}
+                    defaultChecked={seller.delivery_states.includes(state)}
+                    className="size-5 shrink-0 accent-primary"
+                  />
+                  {t(`state.${state}`)}
+                </label>
+              ))}
+            </div>
+          </fieldset>
+          <Field label={t("onboarding.catalogue.minimum")} hint={t("onboarding.optional")}>
+            <Input
+              name="min_order_value"
+              inputMode="numeric"
+              defaultValue={seller.min_order_value ?? ""}
+            />
+          </Field>
         </div>
-      </fieldset>
-      <Field label={t("onboarding.catalogue.minimum")} hint={t("onboarding.optional")}>
-        <Input
-          name="min_order_value"
-          type="number"
-          inputMode="numeric"
-          min={0}
-          max={1000000000}
-          defaultValue={seller.min_order_value ?? ""}
-        />
-      </Field>
+      </details>
     </ActionForm>
   );
 }
@@ -136,7 +170,7 @@ export default async function OnboardingPage({ params }: { params: Promise<{ ste
     <Page>
       {done ? (
         <Link href="/dashboard" className="inline-flex min-h-11 items-center self-start font-medium text-primary underline">
-          {t("lead.back")}
+          {t("onboarding.home")}
         </Link>
       ) : (
         <>
@@ -149,7 +183,7 @@ export default async function OnboardingPage({ params }: { params: Promise<{ ste
             {position > 0 && (
               <Link
                 href={`/onboarding/${STEPS[position - 1]}`}
-                className="py-2 font-medium text-primary underline"
+                className="inline-flex min-h-11 items-center font-medium text-primary underline"
               >
                 {t("onboarding.back")}
               </Link>
@@ -171,7 +205,7 @@ export default async function OnboardingPage({ params }: { params: Promise<{ ste
         </div>
         <StepForm step={step} seller={seller} />
       </Card>
-      {!done && (
+      {!done && !(step === "wa" && seller.wa_number) && (
         <ActionForm action={nextStep} submit="onboarding.skip" variant="secondary">
           <input type="hidden" name="step" value={step} />
         </ActionForm>

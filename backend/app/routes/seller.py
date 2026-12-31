@@ -1,14 +1,17 @@
+import logging
 from datetime import timedelta
 from typing import Literal
 
 from fastapi import APIRouter
+from redis.exceptions import RedisError
 from sqlalchemy import func, select
 
-from app.deps import Config, CurrentSeller, Db
-from app.models import Seller, WebhookInbox
+from app.deps import Config, CurrentSeller, Db, Queue
+from app.models import Event, Seller, WebhookInbox
 from app.schemas import CatalogueIn, SellerOut, WhatsAppIn
 
 router = APIRouter()
+log = logging.getLogger("uvicorn.error")
 STEPS = ["im", "wa", "catalogue", "done"]
 
 
@@ -42,10 +45,20 @@ async def indiamart_status(seller: CurrentSeller, db: Db) -> dict[str, bool]:
 
 
 @router.post("/onboarding/wa", status_code=204)
-async def save_whatsapp(data: WhatsAppIn, seller: CurrentSeller, db: Db) -> None:
+async def save_whatsapp(data: WhatsAppIn, seller: CurrentSeller, db: Db, redis: Queue) -> None:
+    """The seller only gives the number. LeadLocker's owner is told, and connects it."""
+    ask = seller.wa_token is None and seller.wa_number != data.wa_number
     seller.wa_number = data.wa_number
     finish_step(seller, "wa")
+    if ask:
+        db.add(Event(seller_id=seller.id, type="wa_setup_requested"))
+    seller_id = seller.id
     await db.commit()
+    if ask:
+        try:
+            await redis.enqueue_job("tell_owner_of_setup", str(seller_id))
+        except (RedisError, OSError):
+            log.warning("Seller %s waits for WhatsApp to be connected", seller_id)
 
 
 @router.post("/onboarding/catalogue", status_code=204)
@@ -53,6 +66,7 @@ async def save_catalogue(data: CatalogueIn, seller: CurrentSeller, db: Db) -> No
     seller.catalogue_text = data.catalogue_text
     seller.delivery_states = data.delivery_states
     seller.min_order_value = data.min_order_value
+    seller.category = data.category or seller.category
     finish_step(seller, "catalogue")
     await db.commit()
 

@@ -44,7 +44,7 @@ export default async function LoginPage() {
       </Card>
       <p className="text-center">
         {t("login.no_account")}{" "}
-        <Link href="/signup" className="inline-block py-2 font-medium text-primary underline">
+        <Link href="/signup" className="inline-flex min-h-11 items-center font-medium text-primary underline">
           {t("signup.submit")}
         </Link>
       </p>

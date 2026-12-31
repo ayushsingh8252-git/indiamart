@@ -1,0 +1,129 @@
+import Link from "next/link";
+import type { ReactNode } from "react";
+
+import { changeInvoice, updateLead } from "@/app/actions";
+import { ActionForm } from "@/components/action-form";
+import { CallLink } from "@/components/contact-links";
+import { ScoreBadge } from "@/components/lead-badges";
+import { buttonVariants } from "@/components/ui/button";
+import type { Task } from "@/lib/api";
+import { answerText } from "@/lib/calls";
+import { dayOnly, timeAgo } from "@/lib/dates";
+import { getLang, getTranslator, type MessageKey } from "@/lib/i18n";
+import { rupees } from "@/lib/utils";
+
+async function Buttons({ task }: { task: Task }) {
+  const { kind, lead, invoice } = task;
+  const t = await getTranslator();
+  const money = (action: "paid" | "unpaid", submit: MessageKey, variant?: "secondary") =>
+    invoice && (
+      <ActionForm action={changeInvoice} submit={submit} variant={variant}>
+        <input type="hidden" name="id" value={invoice.id} />
+        <input type="hidden" name="do" value={action} />
+      </ActionForm>
+    );
+  if (kind === "check_payment") {
+    return (
+      <>
+        {money("paid", "task.received")}
+        {money("unpaid", "task.not_received", "secondary")}
+      </>
+    );
+  }
+  return (
+    <>
+      {lead.buyer_phone ? (
+        <CallLink id={lead.id} phone={lead.buyer_phone} />
+      ) : (
+        <Link href={`/leads/${lead.id}`} className={buttonVariants()}>
+          {t("task.open")}
+        </Link>
+      )}
+      {kind === "overdue" ? (
+        money("paid", "task.received", "secondary")
+      ) : (
+        <ActionForm action={updateLead} submit="task.done" variant="secondary">
+          <input type="hidden" name="id" value={lead.id} />
+          <input type="hidden" name="do" value="done" />
+        </ActionForm>
+      )}
+    </>
+  );
+}
+
+async function About({ task }: { task: Task }) {
+  const [t, lang] = await Promise.all([getTranslator(), getLang()]);
+  const { kind, lead, invoice, said, answers } = task;
+  const lines: ReactNode[] = [];
+  if (invoice) {
+    lines.push(
+      <>
+        <strong className="text-xl">{rupees(invoice.amount)}</strong> · {t("invoice.name")}{" "}
+        {invoice.invoice_number}
+        {kind === "overdue" && ` · ${t("invoice.due")}: ${dayOnly(invoice.due_date, lang)}`}
+      </>,
+    );
+  }
+  if (kind === "check_payment") lines.push(t("task.check_bank"));
+  if (kind === "call_back") {
+    const known = (["quantity", "city", "needed_by"] as const).flatMap((name) => {
+      const value = answers[name];
+      return value ? [answerText(t, name, value)] : [];
+    });
+    lines.push([lead.product_asked, ...known].filter(Boolean).join(" · "));
+  }
+  if (kind === "new_lead") {
+    lines.push(lead.requirement_text || lead.product_asked || t("lead.no_requirement"));
+  }
+  if (said && kind !== "check_payment") lines.push(`“${said}”`);
+  return lines.filter(Boolean).map((line, i) => (
+    <p key={i} className="line-clamp-3 break-words">
+      {line}
+    </p>
+  ));
+}
+
+export async function Tasks({ tasks }: { tasks: Task[] }) {
+  const [t, lang] = await Promise.all([getTranslator(), getLang()]);
+  return (
+    <ul className="flex flex-col gap-3">
+      {tasks.map((task) => {
+        const { kind, lead, invoice, at } = task;
+        const place = kind === "new_lead" && lead.buyer_city;
+        return (
+          <li
+            key={`${lead.id} ${kind} ${invoice?.id}`}
+            data-task={kind}
+            className="grid gap-3 rounded-lg border border-border bg-background p-4 shadow-sm lg:grid-cols-[minmax(0,1fr)_20rem] lg:items-center lg:gap-6"
+          >
+            <div className="flex min-w-0 flex-col gap-1">
+              {lead.tier === "hot" && kind === "new_lead" && (
+                <div>
+                  <ScoreBadge lead={lead} />
+                </div>
+              )}
+              <Link
+                href={`/leads/${lead.id}`}
+                className="flex min-h-11 items-center text-lg font-bold text-primary underline underline-offset-4"
+              >
+                <span className="min-w-0 break-words">
+                  {t(`task.${kind}`).replace("{name}", () => lead.buyer_name ?? t("lead.no_name"))}
+                </span>
+              </Link>
+              <About task={task} />
+              {kind !== "overdue" && (
+                <p className="text-muted-foreground">
+                  {place && `${place} · `}
+                  {timeAgo(at, lang)}
+                </p>
+              )}
+            </div>
+            <div className="grid grid-cols-2 items-end gap-2">
+              <Buttons task={task} />
+            </div>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}

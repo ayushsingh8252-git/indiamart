@@ -24,7 +24,7 @@ export async function ScoreBadge({ lead }: { lead: Lead }) {
       )}
     >
       <Icon aria-hidden className="size-5" />
-      {t(`tier.${lead.tier}`)} {lead.score}
+      {t(`tier.${lead.tier}`)}
     </span>
   );
 }

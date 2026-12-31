@@ -43,7 +43,7 @@ export function ActionForm({ action, submit, variant, disabled, done, children }
           {t(state.notice)}
         </p>
       )}
-      <Button variant={variant} disabled={pending || disabled} className="w-full">
+      <Button variant={variant} disabled={pending || disabled} className="w-full px-3">
         {t(pending ? "form.wait" : submit)}
       </Button>
     </form>

@@ -3,10 +3,9 @@ import Link from "next/link";
 import { signup } from "@/app/actions";
 import { ActionForm } from "@/components/action-form";
 import { Card, Page } from "@/components/page";
-import { Field, Input, Select } from "@/components/ui/field";
+import { Field, Input } from "@/components/ui/field";
 import { redirectIfLoggedIn } from "@/lib/api";
 import { getTranslator } from "@/lib/i18n";
-import { CATEGORIES } from "@/lib/options";
 
 export default async function SignupPage() {
   await redirectIfLoggedIn();
@@ -21,21 +20,6 @@ export default async function SignupPage() {
           </Field>
           <Field label={t("field.phone")} hint={t("field.phone.hint")}>
             <Input name="phone" type="tel" autoComplete="tel" placeholder="98250 12345" required />
-          </Field>
-          <Field label={t("field.city")}>
-            <Input name="city" autoComplete="address-level2" maxLength={120} required />
-          </Field>
-          <Field label={t("field.category")}>
-            <Select name="category" defaultValue="" required>
-              <option value="" disabled>
-                {t("field.category.choose")}
-              </option>
-              {CATEGORIES.map((c) => (
-                <option key={c} value={c}>
-                  {t(`category.${c}`)}
-                </option>
-              ))}
-            </Select>
           </Field>
           <Field label={t("field.email")}>
             <Input name="email" type="email" autoComplete="email" required />
@@ -54,7 +38,7 @@ export default async function SignupPage() {
       </Card>
       <p className="text-center">
         {t("signup.have_account")}{" "}
-        <Link href="/login" className="inline-block py-2 font-medium text-primary underline">
+        <Link href="/login" className="inline-flex min-h-11 items-center font-medium text-primary underline">
           {t("login.submit")}
         </Link>
       </p>

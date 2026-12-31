@@ -1,23 +1,13 @@
 import { Card } from "@/components/page";
 import type { Call } from "@/lib/api";
+import { answerText } from "@/lib/calls";
 import { dateTime } from "@/lib/dates";
 import { getLang, getTranslator, type MessageKey } from "@/lib/i18n";
-
-const known = {
-  needed_by: ["this_week", "this_month", "later"],
-  order_type: ["one_time", "regular"],
-} as const;
 
 /** Shown once the AI assistant has called this buyer. */
 export async function Calls({ calls }: { calls: Call[] }) {
   if (!calls.length) return null;
   const [t, lang] = await Promise.all([getTranslator(), getLang()]);
-
-  const text = (name: string, value: string) => {
-    const choices = name === "needed_by" || name === "order_type" ? known[name] : [];
-    const choice = choices.find((c) => c === value);
-    return choice ? t(`call.answer.${choice}`) : value;
-  };
 
   return (
     <Card>
@@ -43,7 +33,7 @@ export async function Calls({ calls }: { calls: Call[] }) {
                 {answers.map((name) => (
                   <div key={name}>
                     <dt className="text-muted-foreground">{t(`call.${name}`)}</dt>
-                    <dd className="break-words">{text(name, call.answers[name] ?? "")}</dd>
+                    <dd className="break-words">{answerText(t, name, call.answers[name] ?? "")}</dd>
                   </div>
                 ))}
               </dl>

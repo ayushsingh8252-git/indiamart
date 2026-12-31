@@ -3,6 +3,7 @@ export const CATEGORIES = [
   "chemicals", "engineering", "textiles", "machinery", "electrical", "plastics",
   "packaging", "food", "construction", "pharma", "other",
 ] as const;
+export type Category = (typeof CATEGORIES)[number];
 
 export const STATES = [
   "Andaman and Nicobar Islands", "Andhra Pradesh", "Arunachal Pradesh", "Assam", "Bihar",

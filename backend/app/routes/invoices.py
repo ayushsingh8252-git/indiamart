@@ -68,6 +68,8 @@ OwnInvoice = Annotated[Invoice, Depends(own_invoice)]
 async def paid(invoice: OwnInvoice, db: Db) -> None:
     if invoice.status != "paid":
         await mark_paid(db, invoice, "seller")
+    else:  # the buyer said so, and the seller has now seen the money
+        log(db, invoice, "payment_confirmed")
     await db.commit()
 
 

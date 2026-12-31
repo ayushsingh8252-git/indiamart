@@ -74,8 +74,7 @@ class SignupIn(BaseModel):
     password: str = Field(min_length=8, max_length=128)
     company_name: Line
     phone: Mobile
-    category: Category
-    city: Line
+    category: Category = "other"  # asked later, with the products
 
 
 class LoginIn(BaseModel):
@@ -108,6 +107,7 @@ class CatalogueIn(BaseModel):
     ]
     delivery_states: list[State] = Field(default=[], max_length=36)
     min_order_value: int | None = Field(default=None, ge=0, le=1_000_000_000)
+    category: Category | None = None
 
 
 class SellerOut(BaseModel):
@@ -115,6 +115,7 @@ class SellerOut(BaseModel):
 
     email: str
     company_name: str
+    category: str
     plan: str
     onboarding_step: str
     wa_number: str | None

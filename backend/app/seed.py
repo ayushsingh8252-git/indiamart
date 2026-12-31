@@ -130,6 +130,8 @@ async def add_demo_quotes(db, seller: Seller, leads: list[Lead], folder, now) ->
         )
         db.add(quote)
         await db.flush()
+        payload = {"quote_id": str(quote.id), "method": "pdf", "has_amount": True}
+        db.add(Event(**ids, type="quote_captured", payload=payload, created_at=sent_at))
         lead.status = {"sent": "quote_sent"}.get(state, state)
         until = now if state == "sent" else answered_at
         for kind, delay in QUOTE_CHASES.items():
@@ -151,6 +153,8 @@ async def add_demo_quotes(db, seller: Seller, leads: list[Lead], folder, now) ->
             db.add(Message(**ids, **message, sent_at=answered_at))
             payload = {"quote_id": str(quote.id)}
             db.add(Event(**ids, type="quote_replied", payload=payload, created_at=answered_at))
+            received = {"type": "text", "stop": False, "to_quote": True}
+            db.add(Event(**ids, type="wa_received", payload=received, created_at=answered_at))
 
 
 async def add_demo_invoices(db, seller: Seller, leads: list[Lead], now, month) -> None:
@@ -178,6 +182,9 @@ async def add_demo_invoices(db, seller: Seller, leads: list[Lead], now, month) -
         db.add(invoice)
         await db.flush()
         lead.status = "won"
+        # Added before any reminder went out
+        created, payload = now - timedelta(days=14), {"invoice_id": str(invoice.id)}
+        db.add(Event(**ids, type="invoice_created", payload=payload, created_at=created))
         for kind, offset in PAY_STEPS.items():
             due = datetime.combine(invoice.due_date + timedelta(days=offset), SEND_AT)
             followup = Followup(**ids, invoice_id=invoice.id, kind=kind, due_at=due)
@@ -194,6 +201,9 @@ async def add_demo_invoices(db, seller: Seller, leads: list[Lead], now, month) -
             db.add(Message(**ids, **message, sent_at=paid_at))
             payload = {"invoice_id": str(invoice.id), "source": "buyer"}
             db.add(Event(**ids, type="payment_received", payload=payload, created_at=paid_at))
+            payload = {"event_id": 0, "intent": "paid", "invoices": [str(invoice.id)]}
+            payload |= {"promised": None, "tell": True}
+            db.add(Event(**ids, type="payment_reply", payload=payload, created_at=paid_at))
 
 
 async def add_demo_calls(db, seller: Seller, leads: list[Lead], now) -> None:
@@ -217,6 +227,8 @@ async def add_demo_calls(db, seller: Seller, leads: list[Lead], now) -> None:
             sent_at=at,
         )
     )
+    payload = {"outcome": "answered", "seconds": 74, "stop": False, "tell": True}
+    db.add(Event(**ids, type="call_ended", payload=payload, created_at=at))
     put_on_lead(called, answers)
     called.status = "qualified"
     await db.flush()
@@ -361,6 +373,8 @@ async def main() -> None:
             if kind == "replied":
                 lead.first_reply_at, lead.status = replied, "replied"
                 answered.append(lead)
+                payload = {"type": "text", "stop": False, "to_quote": False}
+                db.add(Event(**ids, type="wa_received", payload=payload, created_at=replied))
                 db.add(
                     Message(
                         **ids,

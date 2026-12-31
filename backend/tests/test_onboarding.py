@@ -37,6 +37,13 @@ async def test_every_step_can_be_skipped(seller):
     assert await step(seller) == "done"
 
 
+async def test_what_the_seller_sells_is_asked_with_the_products(seller):
+    await seller.post("/onboarding/catalogue", json=CATALOGUE | {"category": "textiles"})
+    assert (await seller.get("/me")).json()["category"] == "textiles"
+    await seller.post("/onboarding/catalogue", json=CATALOGUE)
+    assert (await seller.get("/me")).json()["category"] == "textiles"
+
+
 async def test_editing_an_earlier_step_does_not_move_back(seller):
     await seller.post("/onboarding/catalogue", json=CATALOGUE)
     await seller.post("/onboarding/wa", json={"wa_number": "9825012345"})

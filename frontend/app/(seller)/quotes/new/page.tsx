@@ -23,7 +23,7 @@ export default async function NewQuotePage() {
       </Card>
       <Card>
         <p>{t("quote.upload.other")}</p>
-        <Link href="/dashboard" className={buttonVariants({ variant: "secondary" })}>
+        <Link href="/leads" className={buttonVariants({ variant: "secondary" })}>
           {t("leads.all")}
         </Link>
       </Card>

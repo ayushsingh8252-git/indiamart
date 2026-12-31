@@ -6,7 +6,7 @@ import type { ReactNode } from "react";
 import { loseLead, sendNow, updateLead } from "@/app/actions";
 import { ActionForm } from "@/components/action-form";
 import { Calls } from "@/components/calls";
-import { ContactLinks } from "@/components/contact-links";
+import { CallLink, WhatsAppLink } from "@/components/contact-links";
 import { Invoices } from "@/components/invoices";
 import { Quotes } from "@/components/quotes";
 import { ScoreBadge, StatusLabel } from "@/components/lead-badges";
@@ -114,35 +114,40 @@ async function Actions({ lead }: { lead: LeadDetail }) {
   return (
     <>
       {lead.automation_paused && <p>{t("lead.paused")}</p>}
-      {/* Stays visible after a click, to show whether it was sent */}
-      {!lead.automation_paused && !lead.first_reply_at && (
-        <ActionForm action={sendNow} submit="lead.send" disabled={!lead.can_send}>
-          {id}
-          {!lead.can_send && <p>{t("error.nothing_to_send")}</p>}
-        </ActionForm>
-      )}
-      {simple("won", "lead.won", "secondary")}
-      {lead.automation_paused
-        ? simple("resume", "lead.resume", "secondary")
-        : simple("pause", "lead.pause", "secondary")}
       <details className="rounded-lg border border-border px-4 py-1">
-        <summary className="min-h-11 cursor-pointer py-2.5 font-medium">{t("lead.lost")}</summary>
-        <div className="mt-2 mb-4">
-          <ActionForm action={loseLead} submit="lead.lost.save" variant="secondary">
-            {id}
-            <Field label={t("lead.lost.why")}>
-              <Select name="reason" defaultValue="" required>
-                <option value="" disabled>
-                  {t("field.category.choose")}
-                </option>
-                {LOST_REASONS.map((reason) => (
-                  <option key={reason} value={reason}>
-                    {t(`lost.${reason}`)}
-                  </option>
-                ))}
-              </Select>
-            </Field>
-          </ActionForm>
+        <summary className="min-h-11 cursor-pointer py-2.5 font-medium">{t("lead.more")}</summary>
+        <div className="mt-2 mb-4 flex flex-col gap-4">
+          {/* Stays visible after a click, to show whether it was sent */}
+          {!lead.automation_paused && !lead.first_reply_at && (
+            <ActionForm action={sendNow} submit="lead.send" disabled={!lead.can_send}>
+              {id}
+              {!lead.can_send && <p>{t("error.nothing_to_send")}</p>}
+            </ActionForm>
+          )}
+          {simple("won", "lead.won", "secondary")}
+          {lead.automation_paused
+            ? simple("resume", "lead.resume", "secondary")
+            : simple("pause", "lead.pause", "secondary")}
+          <details className="rounded-lg border border-border px-4 py-1">
+            <summary className="min-h-11 cursor-pointer py-2.5 font-medium">{t("lead.lost")}</summary>
+            <div className="mt-2 mb-4">
+              <ActionForm action={loseLead} submit="lead.lost.save" variant="secondary">
+                {id}
+                <Field label={t("lead.lost.why")}>
+                  <Select name="reason" defaultValue="" required>
+                    <option value="" disabled>
+                      {t("field.category.choose")}
+                    </option>
+                    {LOST_REASONS.map((reason) => (
+                      <option key={reason} value={reason}>
+                        {t(`lost.${reason}`)}
+                      </option>
+                    ))}
+                  </Select>
+                </Field>
+              </ActionForm>
+            </div>
+          </details>
         </div>
       </details>
     </>
@@ -170,7 +175,7 @@ export default async function LeadPage({ params }: { params: Promise<{ id: strin
   return (
     <>
       <Link
-        href="/dashboard"
+        href="/leads"
         className="inline-flex min-h-11 items-center gap-2 self-start font-medium text-primary underline"
       >
         <ArrowLeft aria-hidden className="size-5" />
@@ -184,19 +189,19 @@ export default async function LeadPage({ params }: { params: Promise<{ id: strin
         {lead.is_repeat && <span className="text-muted-foreground">{t("lead.repeat")}</span>}
       </div>
       <Card>
-        <h2 className="text-muted-foreground">{t("lead.score")}</h2>
-        <div className="flex flex-wrap items-center gap-3 text-xl">
+        <h2 className="text-lg font-bold">{t("lead.requirement")}</h2>
+        <p className="break-words whitespace-pre-wrap">
+          {lead.requirement_text || t("lead.no_requirement")}
+        </p>
+        <div className="flex flex-wrap items-center gap-3">
           <ScoreBadge lead={lead} />
-          <span className="min-w-0 text-lg break-words">{lead.score_reason}</span>
+          <span className="min-w-0 break-words text-muted-foreground">{lead.score_reason}</span>
         </div>
       </Card>
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
         <div className="flex min-w-0 flex-col gap-4">
           <Card>
-            <h2 className="text-lg font-bold">{t("lead.requirement")}</h2>
-            <p className="break-words whitespace-pre-wrap">
-              {lead.requirement_text || t("lead.no_requirement")}
-            </p>
+            <h2 className="text-lg font-bold">{t("lead.details")}</h2>
             <dl className="grid gap-3 sm:grid-cols-2">
               {lead.product_asked && (
                 <Detail label={t("lead.product")}>{lead.product_asked}</Detail>
@@ -231,7 +236,8 @@ export default async function LeadPage({ params }: { params: Promise<{ id: strin
             <h2 className="text-lg font-bold">{t("lead.actions")}</h2>
             {lead.buyer_phone && (
               <div className="grid grid-cols-2 gap-2">
-                <ContactLinks id={lead.id} phone={lead.buyer_phone} />
+                <CallLink id={lead.id} phone={lead.buyer_phone} />
+                <WhatsAppLink id={lead.id} phone={lead.buyer_phone} />
               </div>
             )}
             <Actions lead={lead} />

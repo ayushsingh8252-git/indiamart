@@ -7,7 +7,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict, Field, computed_field
-from sqlalchemy import and_, func, select
+from sqlalchemy import func, select
 
 from app.deps import CurrentSeller, Db
 from app.models import Event, Followup, Invoice, Lead, Message, Quote
@@ -16,15 +16,11 @@ from app.services.invoices import money
 from app.services.lead_scoring import CATALOGUE_VIEW
 from app.services.outbound import cancel_followups, deliver, lock_lead
 from app.services.quotes import REPLACED, close_quotes, reopen_quote, was_answered, win_quote
+from app.services.today import CLOSED, UNTOUCHED
 
 router = APIRouter()
 PAGE_SIZE = 50
 QUICK = timedelta(minutes=5)
-CLOSED = ("won", "lost", "spam")
-
-UNTOUCHED = and_(
-    Lead.first_contacted_at.is_(None), Lead.first_reply_at.is_(None), Lead.status.not_in(CLOSED)
-)
 
 
 class LeadRow(BaseModel):
@@ -250,12 +246,12 @@ def log(db: Db, lead: Lead, event: str, **payload) -> None:
 
 
 class ContactedIn(BaseModel):
-    via: Literal["call", "whatsapp"]
+    via: Literal["call", "whatsapp", "other"]
 
 
 @router.post("/leads/{lead_id}/contacted", status_code=204)
 async def contacted(data: ContactedIn, lead: OwnLead, db: Db) -> None:
-    """The seller tapped Call or WhatsApp, so the lead is no longer untouched."""
+    """The seller tapped Call, WhatsApp or Done, so the lead is off the Today list."""
     lead.first_contacted_at = lead.first_contacted_at or func.now()
     if lead.status in ("new", "scored"):
         lead.status = "first_sent"

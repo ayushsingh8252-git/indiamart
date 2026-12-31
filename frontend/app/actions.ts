@@ -79,7 +79,7 @@ function pick(form: FormData, ...names: string[]) {
 export async function signup(_: FormState, form: FormData) {
   return startSession(
     "/auth/signup",
-    pick(form, "email", "password", "company_name", "phone", "category", "city"),
+    pick(form, "email", "password", "company_name", "phone"),
   );
 }
 
@@ -120,7 +120,9 @@ export async function nextStep(_: FormState, form: FormData) {
 }
 
 export async function saveWhatsApp(_: FormState, form: FormData) {
-  return finish("wa", "/onboarding/wa", pick(form, "wa_number"));
+  const { error } = await send("/onboarding/wa", pick(form, "wa_number"));
+  if (error) return { error };
+  redirect("/onboarding/wa"); // stay here to say that LeadLocker does the rest
 }
 
 export async function connectWhatsApp(_: FormState, form: FormData): Promise<FormState> {
@@ -132,11 +134,12 @@ export async function connectWhatsApp(_: FormState, form: FormData): Promise<For
 }
 
 export async function saveCatalogue(_: FormState, form: FormData) {
-  const minimum = String(form.get("min_order_value") ?? "").trim();
+  const minimum = String(form.get("min_order_value") ?? "").replace(/[₹,\s]/g, "");
   return finish("catalogue", "/onboarding/catalogue", {
     catalogue_text: String(form.get("catalogue_text") ?? ""),
     delivery_states: form.getAll("delivery_states"),
     min_order_value: minimum || null,
+    category: form.get("category") || null,
   });
 }
 
@@ -150,6 +153,7 @@ const LEAD_ACTIONS: Record<string, { path: string; body?: unknown }> = {
   resume: { path: "pause", body: { paused: false } },
   won: { path: "won" },
   reopen: { path: "reopen" },
+  done: { path: "contacted", body: { via: "other" } },
 };
 
 async function changeLead(form: FormData, path: string, body?: unknown, timeout?: number) {

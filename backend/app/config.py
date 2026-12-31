@@ -22,6 +22,8 @@ class Settings(BaseSettings):
     public_base_url: str = Field(pattern=r"^https?://")
     # "log" writes sign-in links to the worker log, so never use it on a server
     email_backend: Literal["disabled", "log"] = "disabled"
+    # Gets an email when a seller asks for WhatsApp to be connected
+    owner_email: str = ""
     # "mock" pretends to send, so never use it on a server
     whatsapp_backend: Literal["disabled", "mock", "meta"] = "disabled"
     # AI calls. "mock" phones nobody. No real provider until the DLT registration is done

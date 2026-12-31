@@ -33,6 +33,7 @@ from app.worker import (
     send_followup,
     sync_seller_templates,
     sync_waiting_templates,
+    tell_owner_of_setup,
 )
 from tests.conftest import SIGNUP
 from tests.test_intake import address, change, push, rows
@@ -101,6 +102,7 @@ async def run_jobs(ctx):
         "send_followup": send_followup,
         "alert_seller_of_reply": alert_seller_of_reply,
         "sync_seller_templates": sync_seller_templates,
+        "tell_owner_of_setup": tell_owner_of_setup,
     }
     for job in await app.state.redis.queued_jobs():
         await jobs[job.function](ctx, *job.args)

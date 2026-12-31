@@ -38,6 +38,7 @@ def start_session(response: Response, seller_id: UUID, config: Settings) -> None
 async def signup(data: SignupIn, response: Response, db: Db, config: Config) -> None:
     seller = Seller(
         **data.model_dump(exclude={"password"}),
+        city="",  # not asked: nothing uses it
         password_hash=await hash_password(data.password),
         indiamart_webhook_secret=secrets.token_urlsafe(24),
     )

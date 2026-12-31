@@ -32,6 +32,20 @@ Where the spec was unclear, outdated or in conflict, this is what we do instead.
 | 9 | When to call | 4 hours after the first follow-up with no reply. The spec gives three timings; Section 1 wins |
 | 12 | Landing page | "17 of 40" is shown as an example. "Works with" is plain text, with no logos until permission is given |
 
+## Step 1 after Phase 9: the simple experience
+
+The order of work changed on 31 December 2026: simple experience, quotes and payments, calls, Sarvam, one-button WhatsApp, then privacy and launch. Billing (Phase 10) is postponed.
+
+- **The first screen is "Today"**, a list of what the seller should do now. The numbers from spec Section 6 are folded below it; "₹ recovered" stays visible.
+- **No new table.** The list is worked out from `events`, the invoices and the untouched leads of the last 30 days.
+- **Order:** a buyer who expects a call, a payment problem, answers, hot new leads, payments to check, late payments, other new leads. One task per lead at a time.
+- **Tapping Call or WhatsApp counts as done**, even if nobody picks up. Otherwise the list would only shrink if sellers kept it tidy by hand. Late payments and payment problems come back after 3 days.
+- **"Is the money in your bank?"** stays until the seller answers it. A phone call does not clear it.
+- **"Everything is working"** means: IndiaMART has sent something, no 3-day silence, WhatsApp connected and not expired, first reply approved, not paused, budget left.
+- **Scores are words:** "Call first", "Good", "Low". The number is still stored and used for the order.
+- **Sign-up asks four things.** What the seller sells moved to the products step, as an option. The city is not asked, because nothing used it.
+- **WhatsApp:** the seller gives only the number. `OWNER_EMAIL` gets a message, and the owner connects it. Without that address there is only an error line in the worker log.
+
 ## Phase 9
 
 - **Only a simulated phone provider.** The settings do not accept a real one. Sarvam or Bolna is added once the DLT registration is done and one is chosen. A new provider only has to dial, wait, hang up and return the transcript.

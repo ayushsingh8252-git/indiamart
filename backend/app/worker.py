@@ -68,6 +68,21 @@ async def send_magic_link(ctx: dict, seller_id: str) -> None:
     )
 
 
+async def tell_owner_of_setup(ctx: dict, seller_id: str) -> None:
+    """The seller was promised that LeadLocker connects WhatsApp for them."""
+    async with ctx["sessionmaker"]() as db:
+        seller = await db.get(Seller, UUID(seller_id))
+    if seller is None or seller.wa_token:
+        return
+    owner = get_settings().owner_email
+    text = (
+        f"{seller.company_name} wants WhatsApp connected.\n"
+        f"WhatsApp number: {seller.wa_number}\nMobile: {seller.phone}\nEmail: {seller.email}\n"
+    )
+    if not owner or not await ctx["email"].send(owner, "Connect WhatsApp for a seller", text):
+        log.error("Seller %s waits for WhatsApp to be connected; no email was sent", seller_id)
+
+
 async def process_lead(ctx: dict, inbox_id: str) -> None:
     async with ctx["sessionmaker"]() as db:
         lead_id = await process_payload(db, UUID(inbox_id))
@@ -300,6 +315,7 @@ class WorkerSettings:
     functions = [
         ping,
         send_magic_link,
+        tell_owner_of_setup,
         process_lead,
         score_and_reply,
         send_followup,

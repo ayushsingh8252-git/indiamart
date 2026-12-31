@@ -4,7 +4,7 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { cache } from "react";
 
-import type { Step } from "@/lib/options";
+import type { Category, Step } from "@/lib/options";
 
 const BASE = process.env.API_INTERNAL_URL ?? "http://localhost:8000";
 const SESSION = "session";
@@ -13,6 +13,7 @@ export const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 export type Seller = {
   email: string;
   company_name: string;
+  category: Category;
   plan: "trial" | "starter" | "growth";
   onboarding_step: Step | "done";
   wa_number: string | null;
@@ -171,6 +172,22 @@ async function get<T>(path: string): Promise<T> {
 }
 
 export const getNumbers = () => get<Numbers>("/dashboard");
+
+export type Task = {
+  kind: "call_back" | "dispute" | "reply" | "check_payment" | "overdue" | "new_lead";
+  at: string;
+  lead: Lead;
+  invoice: Pick<Invoice, "id" | "invoice_number" | "amount" | "due_date"> | null;
+  said: string | null;
+  answers: Call["answers"];
+};
+
+export type Problem =
+  | "indiamart" | "indiamart_quiet" | "whatsapp" | "whatsapp_setup" | "whatsapp_expired"
+  | "whatsapp_waiting" | "rejected" | "paused" | "budget";
+
+export const getToday = (everything: boolean) =>
+  get<{ tasks: Task[]; total: number; problem: Problem | null }>(`/today?everything=${everything}`);
 
 export const getLeads = (query: URLSearchParams) =>
   get<{ leads: Lead[]; total: number; pages: number }>(`/leads?${query}`);

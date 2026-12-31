@@ -55,6 +55,12 @@ async def test_signup_logs_in_and_stores_safely(client):
     assert (settings.voice_enabled, settings.quote_chase_enabled) == (False, True)
 
 
+async def test_only_four_things_are_asked(client):
+    short = {k: v for k, v in SIGNUP.items() if k not in ("category", "city")}
+    assert (await client.post("/auth/signup", json=short)).status_code == 204
+    assert (await query(select(Seller))).category == "other"
+
+
 async def test_same_email_cannot_sign_up_twice(seller):
     r = await seller.post("/auth/signup", json=SIGNUP | {"email": "ASHA@example.com"})
     assert (r.status_code, r.json()["detail"]) == (409, "email_taken")

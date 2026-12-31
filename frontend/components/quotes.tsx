@@ -97,16 +97,18 @@ export async function Quotes({ lead }: { lead: LeadDetail }) {
         ) : (
           closed && <p className="text-muted-foreground">{t("quote.none")}</p>
         )}
-        {!closed &&
-          (lead.quotes.length > 0 ? (
-            // A new key closes the form once the new quote is in the list
-            <details key={lead.quotes[0].id} className="rounded-lg border border-border px-4 py-1">
-              <summary className={summary}>{t("quote.add_new")}</summary>
-              <div className="mt-2 mb-4">{form}</div>
-            </details>
-          ) : (
-            form
-          ))}
+        {!closed && (
+          // A new key closes the form once the new quote is in the list
+          <details
+            key={lead.quotes[0]?.id ?? "first"}
+            className="rounded-lg border border-border px-4 py-1"
+          >
+            <summary className={summary}>
+              {t(lead.quotes.length ? "quote.add_new" : "quote.add")}
+            </summary>
+            <div className="mt-2 mb-4">{form}</div>
+          </details>
+        )}
       </Card>
     </div>
   );
