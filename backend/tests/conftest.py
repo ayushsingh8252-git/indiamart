@@ -22,6 +22,7 @@ os.environ["DATABASE_URL"] = f"{SERVER}/{TEST_DB}"
 os.environ["REDIS_URL"] = LIVE_REDIS_URL.rsplit("/", 1)[0] + f"/{PROCESS}"
 os.environ["PUBLIC_BASE_URL"] = "https://app.example.com"
 os.environ["WHATSAPP_BACKEND"] = "mock"
+os.environ["VOICE_BACKEND"] = "mock"
 os.environ["UPLOADS_DIR"] = tempfile.mkdtemp()
 os.environ["META_APP_ID"] = "123"
 os.environ["META_APP_SECRET"] = "test-app-secret"
@@ -46,6 +47,8 @@ def database():
         connection = await asyncpg.connect(SERVER.replace("+asyncpg", "") + "/postgres")
         await connection.execute(f"DROP DATABASE IF EXISTS {TEST_DB} WITH (FORCE)")
         await connection.execute(f"CREATE DATABASE {TEST_DB}")
+        # Thrown away afterwards, so there is no need to wait for the disk after each commit
+        await connection.execute(f"ALTER DATABASE {TEST_DB} SET synchronous_commit = off")
         await connection.close()
 
     asyncio.run(recreate())

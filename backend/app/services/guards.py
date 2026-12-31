@@ -6,7 +6,7 @@ from decimal import Decimal
 from typing import NamedTuple
 from uuid import UUID
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -47,6 +47,14 @@ QUOTE_CHASES = {
 }
 # Days counted from the date the invoice is due
 PAY_STEPS = {"pay_before_due": -1, "pay_on_due": 0, "pay_7d": 7, "pay_15d": 15}
+VOICE_CALL = "voice_call"
+CALL_AFTER = timedelta(hours=4)  # counted from the first reminder, if it stays unanswered
+CALL_GIVE_UP = timedelta(days=3)
+CALL_HOURS = range(10, 19)  # Section 1. A call must also be over by then
+CALL_LENGTH = timedelta(seconds=165)  # ringing plus the two-minute cap
+CALLS_PER_DAY = 50
+SAME_BUYER_GAP = timedelta(days=7)
+NO_CALLS = "call_stop"  # said during a call; WhatsApp is not affected
 REMINDERS = {*CHASES, *QUOTE_CHASES, *PAY_STEPS}
 CHASE_GAP = timedelta(hours=12)
 MANUAL_GAP = timedelta(hours=1)  # when the seller presses "send now"
@@ -93,6 +101,93 @@ def until_reminder_hours() -> timedelta | None:
         return None
     opening = now.replace(hour=REMINDER_HOURS.start, minute=0, second=0, microsecond=0)
     return (opening if now < opening else opening + timedelta(days=1)) - now
+
+
+def until_call_hours() -> timedelta | None:
+    """How long until a buyer may be phoned, or None if now is fine."""
+    now = now_in_india()
+    opening = now.replace(hour=CALL_HOURS.start, minute=0, second=0, microsecond=0)
+    if now < opening:
+        return opening - now
+    if now + CALL_LENGTH <= opening.replace(hour=CALL_HOURS.stop):
+        return None
+    return opening + timedelta(days=1) - now
+
+
+async def check_call(
+    db: AsyncSession,
+    followup: Followup,
+    lead: Lead,
+    seller: Seller,
+    available: bool,
+    most: Decimal,
+) -> Block | None:
+    """The rules for phoning a buyer. Call with the lead and seller rows locked.
+
+    `most` is what the longest allowed call costs.
+    """
+    if lead.first_reply_at is not None:
+        return Block("buyer_replied")
+    if lead.status != "first_sent":
+        known = {"spam": "lead_spam", "quote_sent": "quote_sent", "replied": "buyer_replied"}
+        return Block(known.get(lead.status, "lead_closed"))
+    if lead.tier not in ("hot", "warm"):
+        return Block("lead_cold")
+    if lead.automation_paused:
+        return Block("lead_paused")
+    settings = await db.get(SellerSettings, seller.id)
+    if seller.plan == "paused" or (settings and settings.paused):
+        return Block("seller_paused")
+    if not (available and settings and settings.voice_enabled):
+        return Block("voice_off")
+    if not re.fullmatch(r"\+91([6-9]\d{9}|55501\d{5})", lead.buyer_phone or ""):
+        return Block("not_an_indian_mobile")
+    listed = select(DndSuppression.id).where(  # any reason blocks calls
+        DndSuppression.phone == lead.buyer_phone,
+        or_(DndSuppression.seller_id == seller.id, DndSuppression.seller_id.is_(None)),
+    )
+    if await db.scalar(select(listed.exists())):
+        return Block("on_dnd_list")
+    calls = select(Followup.id).where(
+        Followup.seller_id == seller.id,
+        Followup.kind == VOICE_CALL,
+        Followup.sent_at.is_not(None),
+        Followup.id != followup.id,
+    )
+    same_buyer = calls.join(Lead, Lead.id == Followup.lead_id).where(
+        or_(
+            Followup.lead_id == lead.id,
+            and_(
+                Lead.buyer_phone == lead.buyer_phone,
+                Followup.sent_at > func.now() - SAME_BUYER_GAP,
+            ),
+        )
+    )
+    if await db.scalar(select(same_buyer.exists())):
+        return Block("already_called")
+    if datetime.now(UTC) - followup.created_at > CALL_AFTER + CALL_GIVE_UP:
+        return Block("call_too_late")
+    now = now_in_india()
+    wait = until_call_hours()
+    if wait:
+        return Block("quiet_hours", wait)
+    midnight = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    today = await db.scalar(
+        select(func.count()).select_from(calls.where(Followup.sent_at >= midnight).subquery())
+    )
+    if today >= CALLS_PER_DAY:
+        tomorrow = midnight + timedelta(days=1, hours=CALL_HOURS.start)
+        return Block("daily_call_limit", tomorrow - now)
+    spent = await db.scalar(
+        select(UsageMonthly.cost_rupees).where(
+            UsageMonthly.seller_id == seller.id,
+            UsageMonthly.month == this_month(),
+            UsageMonthly.kind == "voice",
+        )
+    )
+    if (spent or 0) + most > seller.voice_budget_rupees:
+        return Block("voice_budget_hit")
+    return None
 
 
 def this_month() -> date:
@@ -173,6 +268,7 @@ async def check_whatsapp(
             Followup.seller_id == seller.id,
             Followup.status.in_(("sending", "sent")),
             Followup.sent_at > func.now() - timedelta(hours=1),
+            Followup.kind != VOICE_CALL,
         )
     )
     if sent >= HOURLY_LIMIT:

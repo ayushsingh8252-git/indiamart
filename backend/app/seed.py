@@ -6,13 +6,14 @@ Creates demo@example.com with the password "demo-leadlocker". Running it again s
 """
 
 import asyncio
+import json
 import random
 import secrets
 import shutil
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, update
 
 from app.config import get_settings
 from app.db import make_engine, make_sessionmaker
@@ -29,10 +30,23 @@ from app.models import (
 )
 from app.sample_pdf import make_pdf
 from app.security import encrypt, hash_password
-from app.services.guards import CHASES, IST, PAY_STEPS, QUOTE_CHASES, REMINDER_HOURS, this_month
+from app.services.call_answers import by_rules as read_answers
+from app.services.calls import SPEAKERS, put_on_lead
+from app.services.guards import (
+    CALL_HOURS,
+    CHASES,
+    IST,
+    PAY_STEPS,
+    QUOTE_CHASES,
+    REMINDER_HOURS,
+    VOICE_CALL,
+    this_month,
+)
 from app.services.invoices import SEND_AT
+from app.services.outbound import cancel_followups
 from app.services.scoring import Enquiry, by_rules, finish
 from app.services.templates import TEMPLATES, invoice_values, render, template_values
+from app.services.voice import SCRIPT, MockVoice
 
 EMAIL, PASSWORD = "demo@example.com", "demo-leadlocker"
 LEADS, UNTOUCHED, REPLIED = 40, 17, 9
@@ -76,6 +90,14 @@ def in_reminder_hours(due: datetime) -> datetime:
     if local.hour in REMINDER_HOURS:
         return due
     opening = local.replace(hour=REMINDER_HOURS.start, minute=0, second=0)
+    return opening if local < opening else opening + timedelta(days=1)
+
+
+def in_call_hours(at: datetime) -> datetime:
+    local = at.astimezone(IST)
+    if local.hour in CALL_HOURS:
+        return at
+    opening = local.replace(hour=CALL_HOURS.start, minute=0, second=0)
     return opening if local < opening else opening + timedelta(days=1)
 
 
@@ -174,6 +196,43 @@ async def add_demo_invoices(db, seller: Seller, leads: list[Lead], now, month) -
             db.add(Event(**ids, type="payment_received", payload=payload, created_at=paid_at))
 
 
+async def add_demo_calls(db, seller: Seller, leads: list[Lead], now) -> None:
+    """One call that was answered, and one that is planned (see app/dev_call.py)."""
+    called, planned = leads
+    voice, name = MockVoice(), {"seller": seller.company_name, "product": called.product_asked}
+    turns = (await voice.place_call(called.buyer_phone, SCRIPT, name)).transcript
+    answers, at = read_answers(list(turns)), in_call_hours(called.created_at + timedelta(hours=28))
+    at = min(at, now)
+    ids = {"lead_id": called.id, "seller_id": seller.id}
+    db.add(Followup(**ids, kind=VOICE_CALL, due_at=at, sent_at=at, status="sent"))
+    db.add(
+        Message(
+            **ids,
+            direction="out",
+            channel="voice",
+            body=json.dumps(answers),
+            call_duration_seconds=74,
+            call_outcome="answered",
+            call_transcript="\n".join(f"{SPEAKERS[who]}: {text}" for who, text in turns),
+            sent_at=at,
+        )
+    )
+    put_on_lead(called, answers)
+    called.status = "qualified"
+    await db.flush()
+    await cancel_followups(db, [called.id], "buyer_answered_call")
+    # Reminders that would have come after the call
+    await db.execute(
+        update(Followup)
+        .where(Followup.lead_id == called.id, Followup.sent_at > at)
+        .values(status="cancelled", sent_at=None, cancelled_reason="buyer_answered_call")
+    )
+    await db.execute(delete(Message).where(Message.lead_id == called.id, Message.sent_at > at))
+    ids = {"lead_id": planned.id, "seller_id": seller.id}
+    due = in_call_hours(now + timedelta(hours=4))
+    db.add(Followup(**ids, kind=VOICE_CALL, due_at=due))
+
+
 async def main() -> None:
     settings = get_settings()
     if settings.whatsapp_backend != "mock":
@@ -204,7 +263,7 @@ async def main() -> None:
         )
         db.add(seller)
         await db.flush()
-        db.add(SellerSettings(seller_id=seller.id))
+        db.add(SellerSettings(seller_id=seller.id, voice_enabled=True))
         for name in TEMPLATES:
             db.add(
                 WaTemplate(
@@ -224,6 +283,7 @@ async def main() -> None:
         kinds += ["waiting"] * (LEADS - len(kinds))
         rng.shuffle(kinds)
         answered: list[Lead] = []
+        silent: list[Lead] = []
         for i, kind in enumerate(kinds):
             created = month + (now - month) * ((i + rng.random()) / LEADS)
             city, state = rng.choice(PLACES)
@@ -290,6 +350,14 @@ async def main() -> None:
                         sent_at=at,
                     )
                 )
+            # Old enough for the first reminder; numbers ending in 8 and 9 do not answer the demo
+            if (
+                kind == "waiting"
+                and any(step == "chase_d1" for step, _ in history)
+                and lead.buyer_phone[-1] not in "89"
+                and lead.tier in ("hot", "warm")
+            ):
+                silent.append(lead)
             if kind == "replied":
                 lead.first_reply_at, lead.status = replied, "replied"
                 answered.append(lead)
@@ -304,6 +372,8 @@ async def main() -> None:
                 )
         await add_demo_quotes(db, seller, answered, settings.uploads_dir, now)
         await add_demo_invoices(db, seller, [answered[0], *answered[5:7]], now, month)
+        if len(silent) > 1:  # not on the first two days of a month
+            await add_demo_calls(db, seller, silent[-2:], now)
         await db.commit()
         count = await db.scalar(
             select(func.count()).select_from(Lead).where(Lead.seller_id == seller.id)

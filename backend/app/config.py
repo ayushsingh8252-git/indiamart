@@ -24,6 +24,8 @@ class Settings(BaseSettings):
     email_backend: Literal["disabled", "log"] = "disabled"
     # "mock" pretends to send, so never use it on a server
     whatsapp_backend: Literal["disabled", "mock", "meta"] = "disabled"
+    # AI calls. "mock" phones nobody. No real provider until the DLT registration is done
+    voice_backend: Literal["disabled", "mock"] = "disabled"
     meta_app_id: str = Field(default="", pattern=r"^\d*$")  # to upload the sample PDF
     meta_app_secret: str = ""
     meta_verify_token: str = ""

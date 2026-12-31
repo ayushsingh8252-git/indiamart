@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 
 import { loseLead, sendNow, updateLead } from "@/app/actions";
 import { ActionForm } from "@/components/action-form";
+import { Calls } from "@/components/calls";
 import { ContactLinks } from "@/components/contact-links";
 import { Invoices } from "@/components/invoices";
 import { Quotes } from "@/components/quotes";
@@ -78,10 +79,14 @@ async function Reminders({ followups }: { followups: LeadDetail["followups"] }) 
         <li key={i} className="py-3 first:pt-0 last:pb-0">
           <div className="flex flex-wrap justify-between gap-x-4">
             <span className="font-medium">{t(`kind.${kind}`)}</span>
-            <span>{t(`followup.${status}`)}</span>
+            <span>
+              {t(kind === "voice_call" && status === "sent" ? "followup.called" : `followup.${status}`)}
+            </span>
           </div>
           <p className="text-muted-foreground">
-            {cancelled_reason ? t(reasonKey(cancelled_reason)) : dateTime(sent_at ?? due_at, lang)}
+            {cancelled_reason
+              ? t(reasonKey(kind === "voice_call" && status === "failed" ? "call_failed" : cancelled_reason))
+              : dateTime(sent_at ?? due_at, lang)}
           </p>
         </li>
       ))}
@@ -210,9 +215,10 @@ export default async function LeadPage({ params }: { params: Promise<{ id: strin
               </Detail>
             </dl>
           </Card>
+          <Calls calls={lead.calls} />
           <Card>
             <h2 className="text-lg font-bold">{t("lead.thread")}</h2>
-            <Thread messages={lead.messages.filter((m) => m.channel === "whatsapp")} />
+            <Thread messages={lead.messages} />
           </Card>
           <Card>
             <h2 className="text-lg font-bold">{t("lead.reminders")}</h2>

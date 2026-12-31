@@ -117,15 +117,15 @@ export type LeadDetail = Lead & {
   messages: {
     id: string;
     direction: "in" | "out";
-    channel: "whatsapp" | "voice";
     body: string | null;
     has_pdf: boolean;
     sent_at: string;
   }[];
+  calls: Call[];
   followups: {
     kind: "first_reply" | "chase_d1" | "chase_d3" | "chase_d7"
       | "quote_d2" | "quote_d4" | "quote_d7" | "quote_d14"
-      | "pay_before_due" | "pay_on_due" | "pay_7d" | "pay_15d";
+      | "pay_before_due" | "pay_on_due" | "pay_7d" | "pay_15d" | "voice_call";
     invoice_id: string | null;
     status: "scheduled" | "sending" | "sent" | "cancelled" | "failed";
     due_at: string;
@@ -134,6 +134,15 @@ export type LeadDetail = Lead & {
   }[];
   quotes: Quote[];
   invoices: Invoice[];
+};
+
+export type Call = {
+  id: string;
+  call_outcome: "answered" | "no_answer" | "busy" | "failed";
+  call_duration_seconds: number | null;
+  call_transcript: string | null;
+  sent_at: string;
+  answers: Partial<Record<"quantity" | "city" | "needed_by" | "budget" | "order_type", string>>;
 };
 
 export type Invoice = {

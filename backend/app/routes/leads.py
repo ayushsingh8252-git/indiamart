@@ -1,5 +1,6 @@
 """The dashboard: numbers, the lead list, one lead, and what a seller can do with it."""
 
+import json
 from datetime import date, datetime, timedelta
 from typing import Annotated, Literal
 from uuid import UUID
@@ -10,7 +11,7 @@ from sqlalchemy import and_, func, select
 
 from app.deps import CurrentSeller, Db
 from app.models import Event, Followup, Invoice, Lead, Message, Quote
-from app.services.guards import IST, this_month
+from app.services.guards import IST, VOICE_CALL, this_month
 from app.services.invoices import money
 from app.services.lead_scoring import CATALOGUE_VIEW
 from app.services.outbound import cancel_followups, deliver, lock_lead
@@ -53,14 +54,26 @@ class MessageOut(BaseModel):
     channel: str
     body: str | None
     media_url: str | None = Field(exclude=True)
+    sent_at: datetime
+
+    @computed_field
+    def has_pdf(self) -> bool:
+        return self.media_url is not None
+
+
+class CallOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    body: str | None = Field(exclude=True)
     call_duration_seconds: int | None
     call_outcome: str | None
     call_transcript: str | None
     sent_at: datetime
 
     @computed_field
-    def has_pdf(self) -> bool:
-        return self.media_url is not None
+    def answers(self) -> dict[str, str]:
+        return json.loads(self.body or "{}")
 
 
 class FollowupOut(BaseModel):
@@ -110,6 +123,7 @@ class LeadDetail(LeadRow):
     first_reply_at: datetime | None
     can_send: bool
     messages: list[MessageOut]
+    calls: list[CallOut]
     followups: list[FollowupOut]
     quotes: list[QuoteOut]
     invoices: list[InvoiceOut]
@@ -209,7 +223,10 @@ async def lead_detail(lead_id: UUID, seller: CurrentSeller, db: Db) -> LeadDetai
     first_reply_started = any(
         f.kind == "first_reply" and f.status in ("sending", "sent") for f in followups
     )
-    waiting = any(f.status == "scheduled" and not f.invoice_id for f in followups)
+    waiting = any(
+        f.status == "scheduled" and not f.invoice_id and f.kind != VOICE_CALL for f in followups
+    )
+    messages = messages.all()
     quotes = await db.scalars(
         select(Quote).where(Quote.lead_id == lead.id).order_by(Quote.sent_at.desc())
     )
@@ -220,7 +237,8 @@ async def lead_detail(lead_id: UUID, seller: CurrentSeller, db: Db) -> LeadDetai
     return LeadDetail(
         **row,
         can_send=waiting or (may_get_first_reply(lead) and not first_reply_started),
-        messages=[MessageOut.model_validate(m) for m in messages],
+        messages=[MessageOut.model_validate(m) for m in messages if m.channel == "whatsapp"],
+        calls=[CallOut.model_validate(m) for m in messages if m.channel == "voice"],
         followups=[FollowupOut.model_validate(f) for f in followups],
         quotes=[QuoteOut.model_validate(q) for q in quotes],
         invoices=[InvoiceOut.model_validate(i) for i in invoices],
@@ -308,6 +326,7 @@ async def send_now(lead: OwnLead, db: Db, request: Request) -> dict[str, str]:
             Followup.lead_id == lead.id,
             Followup.status == "scheduled",
             Followup.invoice_id.is_(None),  # these have their own button
+            Followup.kind != VOICE_CALL,
         )
         .order_by(Followup.due_at)
         .limit(1)

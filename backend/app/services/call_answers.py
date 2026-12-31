@@ -1,0 +1,146 @@
+"""Finds the buyer's answers in a call transcript. Pure functions.
+
+Every value must be in the buyer's own words. A model may fill gaps, but cannot add facts.
+"""
+
+import json
+import re
+from pathlib import Path
+from typing import Any
+
+from app.services.places import places_in
+from app.services.scoring import find_quantity, number_words_in, numbers_in, redact, western_digits
+from app.services.voice import OPENING, QUESTIONS, Turn
+
+PROMPT = (Path(__file__).parent.parent / "prompts" / "call_answers.txt").read_text("utf-8")
+NEEDED_BY = {"this_week": "this week", "this_month": "this month", "later": "later"}
+ORDER_TYPES = {"one_time": "one-time order", "regular": "regular orders"}
+SCHEMA = {
+    "type": "object",
+    "properties": {
+        "quantity": {"type": "string"},
+        "city": {"type": "string"},
+        "needed_by": {"type": "string", "enum": [*NEEDED_BY, ""]},
+        "budget": {"type": "string"},
+        "order_type": {"type": "string", "enum": [*ORDER_TYPES, ""]},
+    },
+    "required": list(QUESTIONS),
+    "additionalProperties": False,
+}
+
+Answers = dict[str, str]
+
+
+def _norm(text: str) -> str:
+    return " ".join(western_digits(text).casefold().split())
+
+
+# The part of each line that has no names in it, to recognise it in a transcript
+_ASKED = {
+    name: _norm(re.split(r"\{\w+\}", line)[-1]).split(". ")[-1]
+    for name, line in {"opening": OPENING, **QUESTIONS}.items()
+}
+_WHEN = {
+    "this_week": re.compile(
+        r"\bthis week\b|\btoday\b|\btomorrow\b|\burgent(?:ly)?\b|\bimmediate(?:ly)?\b|"
+        r"\b(?:is|isi) hafte\b|इस हफ्ते|इसी हफ्ते|\b[1-7] (?:days?|din)\b"
+    ),
+    "this_month": re.compile(r"\bthis month\b|\b(?:is|isi) mahine\b|इस महीने|इसी महीने"),
+    "later": re.compile(r"\blater\b|\bnext month\b|\bagle mahine\b|\bbaad mein\b|अगले महीने|बाद में"),
+}
+_ORDER = {
+    "one_time": re.compile(r"\bone[ -]?time\b|\bonly once\b|\bek baar\b|एक बार"),
+    "regular": re.compile(
+        r"\bregular(?:ly)?\b|\bevery (?:week|month)\b|\bmonthly\b|\bweekly\b|"
+        r"\bhar mahine\b|हर महीने|रेगुलर"
+    ),
+}
+_NOT = re.compile(
+    r"\b(?:not|no|never|don'?t|nahi|nahin|without)\b|नहीं|\b(?:no idea|depends|maybe|can'?t say)\b"
+)
+_STOP = re.compile(
+    r"\b(?:do not|don'?t|never|stop) (?:call|calling|phone|phoning)\b"
+    r"(?! (?:me )?(?:now|right now|today|at this))|"
+    r"\bremove my (?:number|name)\b|\b(?:call|phone) mat kar\w*|(?:कॉल|फोन|फ़ोन) मत कर"
+)
+
+
+def buyer_text(turns: list[Turn]) -> str:
+    return "\n".join(text for who, text in turns if who == "buyer")
+
+
+def by_question(turns: list[Turn]) -> Answers:
+    """What the buyer said after each question. A "hello?" before the first one is not an answer."""
+    current, found = None, {}
+    for who, text in turns:
+        if who == "ai":
+            asked = [name for name, part in _ASKED.items() if part in _norm(text)]
+            current = asked[-1] if asked else None
+        elif current and text.strip():
+            found[current] = f"{found.get(current, '')} {text.strip()}".strip()
+    return found
+
+
+def wants_no_calls(turns: list[Turn]) -> bool:
+    return bool(_STOP.search(_norm(buyer_text(turns)).replace("’", "'")))
+
+
+def _one_of(patterns: dict[str, re.Pattern], text: str) -> str | None:
+    if _NOT.search(text):
+        return None
+    found = [name for name, pattern in patterns.items() if pattern.search(text)]
+    return found[0] if len(found) == 1 else None
+
+
+def by_rules(turns: list[Turn]) -> Answers:
+    said = by_question(turns)
+    places = places_in(said.get("city", ""))
+    budget = " ".join(said.get("budget", "").split())
+    found = {
+        "quantity": find_quantity(said.get("quantity", "")),
+        "city": places.pop().title() if len(places) == 1 else None,
+        "needed_by": _one_of(_WHEN, _norm(said.get("needed_by", ""))),
+        "budget": budget if numbers_in(budget) and len(budget) <= 60 else None,
+        "order_type": _one_of(_ORDER, _norm(said.get("order_type", ""))),
+    }
+    if budget and redact(budget) != budget:
+        found["budget"] = None
+    return {name: value for name, value in found.items() if value}
+
+
+def fill_gaps(answers: Answers, data: dict[str, Any], turns: list[Turn]) -> Answers:
+    """What a model found, if the buyer really said it. Never replaces what the rules found."""
+    text, said, more = _norm(buyer_text(turns)), by_question(turns), {}
+    for name in ("quantity", "city", "budget"):
+        value = data.get(name)
+        value = " ".join(value.split()) if isinstance(value, str) else ""
+        if not 0 < len(value) <= 60 or not re.search(
+            rf"(?<!\w){re.escape(_norm(value))}(?!\w)", text
+        ):
+            continue
+        if name != "city" and not (numbers_in(value) or number_words_in(value)):
+            continue
+        more[name] = value
+    for name, known in (("needed_by", NEEDED_BY), ("order_type", ORDER_TYPES)):
+        answer = _norm(said.get(name, ""))
+        value = data.get(name)
+        if isinstance(value, str) and value in known and answer and not _NOT.search(answer):
+            more[name] = value
+    return more | answers
+
+
+def summary(answers: Answers) -> str:
+    """Such as "500 kg, Surat, needed this week, regular orders"."""
+    parts = [answers.get("quantity"), answers.get("city")]
+    if "needed_by" in answers:
+        parts.append(f"needed {NEEDED_BY[answers['needed_by']]}")
+    if "order_type" in answers:
+        parts.append(ORDER_TYPES[answers["order_type"]])
+    if "budget" in answers:
+        parts.append(f"budget: {answers['budget']}")
+    return ", ".join(filter(None, parts))
+
+
+def build_prompt(turns: list[Turn]) -> str:
+    lines = [f"{who}: {redact(text)[:500]}" for who, text in turns]
+    return PROMPT.replace("{transcript}", json.dumps("\n".join(lines)[:4000], ensure_ascii=False))

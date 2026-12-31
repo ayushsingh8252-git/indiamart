@@ -15,21 +15,26 @@ from app.models import AuthToken, Followup, Lead, Seller, WaTemplate, WebhookInb
 from app.security import sha256
 from app.services.alerts import (
     Channels,
+    alert_call,
     alert_payment,
     alert_reply,
     alert_whatsapp_expired,
-    payments_without_alert,
     replies_without_alert,
+    without_alert,
 )
-from app.services.guards import IST
+from app.services.calls import make_call
+from app.services.guards import IST, VOICE_CALL
 from app.services.lead_scoring import score_lead
 from app.services.llm import make_llm
 from app.services.outbound import deliver
 from app.services.payment_replies import read_reply, unread_replies
 from app.services.templates import TEMPLATES, sync_templates
+from app.services.voice import make_voice
 from app.services.whatsapp import make_whatsapp, platform_account
 
 log = logging.getLogger("arq.worker")
+# Each call keeps one of the worker's jobs busy for up to three minutes
+CALLS_AT_ONCE = 5
 LINK_LIFETIME = timedelta(minutes=15)
 RAW_LEAD_LIFETIME = timedelta(days=30)
 
@@ -126,17 +131,32 @@ async def alert_seller_of_payment(ctx: dict, lead_id: str) -> None:
     await alert_payment(channels(ctx), UUID(lead_id))
 
 
+async def call_lead(ctx: dict, followup_id: str) -> None:
+    async with ctx["sessionmaker"]() as db:
+        lead_id = await db.scalar(select(Followup.lead_id).where(Followup.id == UUID(followup_id)))
+    called = await make_call(ctx["sessionmaker"], ctx["voice"], ctx["llm"], UUID(followup_id))
+    if called.tell:
+        await alert_seller_of_call(ctx, str(lead_id))
+
+
+async def alert_seller_of_call(ctx: dict, lead_id: str) -> None:
+    await alert_call(channels(ctx), UUID(lead_id))
+
+
 async def queue_missed_alerts(ctx: dict) -> None:
     async with ctx["sessionmaker"]() as db:
         ids = await replies_without_alert(db)
         unread = await unread_replies(db)
-        payments = await payments_without_alert(db)
+        payments = await without_alert(db, "payment_reply")
+        calls = await without_alert(db, "call_ended")
     for lead_id in ids:
         await ctx["redis"].enqueue_job("alert_seller_of_reply", str(lead_id))
     for event_id in unread:
         await ctx["redis"].enqueue_job("read_payment_reply", str(event_id))
     for lead_id in payments:
         await ctx["redis"].enqueue_job("alert_seller_of_payment", str(lead_id))
+    for lead_id in calls:
+        await ctx["redis"].enqueue_job("alert_seller_of_call", str(lead_id))
 
 
 async def queue_due_followups(ctx: dict) -> None:
@@ -154,13 +174,35 @@ async def queue_due_followups(ctx: dict) -> None:
         await db.commit()
         due = await db.scalars(
             select(Followup.id)
-            .where(Followup.status == "scheduled", Followup.due_at <= func.now())
+            .where(
+                Followup.status == "scheduled",
+                Followup.due_at <= func.now(),
+                Followup.kind != VOICE_CALL,
+            )
             .order_by(Followup.due_at)
             .limit(500)
         )
         ids = due.all()
+        busy = await db.scalar(
+            select(func.count())
+            .select_from(Followup)
+            .where(Followup.kind == VOICE_CALL, Followup.status == "sending")
+        )
+        calls = await db.scalars(
+            select(Followup.id)
+            .where(
+                Followup.status == "scheduled",
+                Followup.due_at <= func.now(),
+                Followup.kind == VOICE_CALL,
+            )
+            .order_by(Followup.due_at)
+            .limit(max(0, CALLS_AT_ONCE - busy))
+        )
+        call_ids = calls.all()
     for followup_id in ids:
         await ctx["redis"].enqueue_job("send_followup", str(followup_id))
+    for followup_id in call_ids:
+        await ctx["redis"].enqueue_job("call_lead", str(followup_id))
 
 
 async def sync_seller_templates(ctx: dict, seller_id: str) -> None:
@@ -244,6 +286,7 @@ async def startup(ctx: dict) -> None:
     ctx["sessionmaker"] = make_sessionmaker(ctx["engine"])
     ctx["email"] = make_email_sender(settings)
     ctx["whatsapp"] = make_whatsapp(settings)
+    ctx["voice"] = make_voice(settings)
     ctx["llm"] = make_llm(settings, ctx["redis"])
 
 
@@ -263,6 +306,8 @@ class WorkerSettings:
         alert_seller_of_reply,
         read_payment_reply,
         alert_seller_of_payment,
+        call_lead,
+        alert_seller_of_call,
         sync_seller_templates,
     ]
     cron_jobs = [
@@ -278,4 +323,5 @@ class WorkerSettings:
     on_startup = startup
     on_shutdown = shutdown
     redis_settings = RedisSettings.from_dsn(get_settings().redis_url)
+    max_jobs = 15  # calls take at most CALLS_AT_ONCE of these
     health_check_interval = 30

@@ -2,7 +2,7 @@
 
 Helps IndiaMART sellers reply to every lead and chase every quote and payment on WhatsApp.
 
-**Status: Phase 8.** Sellers add invoices, and LeadLocker reminds the buyer 1 day before the due date, on the day, and 7 and 15 days after. It reads answers such as "paid" or "will pay on Monday", and shows the rupees recovered. Sellers also add the quotes they send, by PDF or by hand, and LeadLocker reminds the buyer on days 2, 4, 7 and 14. Sellers see their numbers and leads on a dashboard, and can act on each lead. Each new lead gets a quality score (hot, warm or cold, with a reason), a first WhatsApp reply, and reminders on days 1, 3 and 7. Any answer from the buyer cancels the reminders and alerts the seller. Locally, WhatsApp is simulated.
+**Status: Phase 9.** If a good lead does not answer on WhatsApp, an AI assistant can phone the buyer once and note the quantity, city, date, budget and type of order. Calls are simulated: nobody is phoned, and they are off for every seller until allowed. Sellers add invoices, and LeadLocker reminds the buyer 1 day before the due date, on the day, and 7 and 15 days after. It reads answers such as "paid" or "will pay on Monday", and shows the rupees recovered. Sellers also add the quotes they send, by PDF or by hand, and LeadLocker reminds the buyer on days 2, 4, 7 and 14. Sellers see their numbers and leads on a dashboard, and can act on each lead. Each new lead gets a quality score (hot, warm or cold, with a reason), a first WhatsApp reply, and reminders on days 1, 3 and 7. Any answer from the buyer cancels the reminders and alerts the seller. Locally, WhatsApp is simulated.
 
 ## Run it
 
@@ -49,6 +49,26 @@ docker compose exec api python -m app.dev_reply +9155501001XX "Payment done"
 ```
 
 The invoice turns to "Paid" and "₹ recovered this month" goes up. "will pay in 10 days" moves the reminders, and "goods were damaged" stops them.
+
+## Try an AI call
+
+With `VOICE_BACKEND=mock` (the local default) nobody is phoned. The sample data has one finished call and one planned call. To find the planned one:
+
+```sh
+docker compose exec postgres psql -U leadlocker -d leadlocker -c "select l.buyer_name, l.buyer_phone from followups f join leads l on l.id = f.lead_id where f.kind = 'voice_call' and f.status = 'scheduled'"
+```
+
+Then make that call now, instead of waiting. This works from 10:00 to 19:00 Indian time, and once per lead:
+
+```sh
+docker compose exec api python -m app.dev_call +915550100137
+```
+
+Calls are off for new sellers. To allow them for one seller:
+
+```sh
+docker compose exec api python -m app.voice_access seller@example.com on
+```
 
 ## Send yourself a test lead
 

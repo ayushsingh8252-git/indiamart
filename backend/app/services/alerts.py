@@ -3,6 +3,7 @@
 Sent from LeadLocker's WhatsApp number; by email if that is not possible.
 """
 
+import json
 import logging
 from datetime import date, datetime, timedelta
 from typing import NamedTuple
@@ -14,7 +15,8 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import aliased
 
 from app.email import EmailSender
-from app.models import Event, Invoice, Lead, Seller
+from app.models import Event, Invoice, Lead, Message, Seller
+from app.services.call_answers import summary
 from app.services.guards import IST, add_usage, price, this_month
 from app.services.templates import LANGUAGE, fill, indian_date, meta_name, one_line, rupees
 from app.services.whatsapp import Account, WhatsApp, WhatsAppError
@@ -51,6 +53,10 @@ SELLER_TEMPLATES = {
         "Payment update: {{1}} answered about invoice {{2}} for {{3}}. Reminders have stopped. "
         "Read the message at {{4}} on LeadLocker and decide what to do next."
     ),
+    "seller_call_answered": (
+        "The AI assistant spoke to {{1}} about {{2}}. Details: {{3}}. "
+        "The buyer expects your call: {{4}}. See this lead at {{5}} on LeadLocker."
+    ),
     "seller_whatsapp_expired": (
         "LeadLocker cannot send your WhatsApp messages, because your WhatsApp access has expired. "
         "Your leads are waiting. Please connect again at {{1}} today."
@@ -70,6 +76,13 @@ SELLER_EXAMPLES = {
     "seller_payment_promise": [*PAYMENT_EXAMPLE, "15 Jan 2027"],
     "seller_payment_dispute": PAYMENT_EXAMPLE,
     "seller_payment_reply": PAYMENT_EXAMPLE,
+    "seller_call_answered": [
+        "Prabhat",
+        "Caustic Soda",
+        "500 kg, Surat, needed this week",
+        "+919812345678",
+        "https://example.com",
+    ],
     "seller_whatsapp_expired": ["https://example.com"],
 }
 SUBJECTS = {
@@ -79,6 +92,7 @@ SUBJECTS = {
     "seller_payment_promise": "A buyer promised to pay",
     "seller_payment_dispute": "A buyer does not agree with an invoice",
     "seller_payment_reply": "A buyer answered about an invoice",
+    "seller_call_answered": "A buyer expects your call",
     "seller_whatsapp_expired": "Please connect WhatsApp again",
 }
 
@@ -139,7 +153,12 @@ async def _alert(
 
 
 def _notified(lead_id):
-    return select(Event.id).where(Event.lead_id == lead_id, Event.type == "seller_notified")
+    """About a reply. An alert about a phone call does not make up for one about a reply."""
+    return select(Event.id).where(
+        Event.lead_id == lead_id,
+        Event.type == "seller_notified",
+        Event.payload["kind"].astext != "call",
+    )
 
 
 def _untold_quote_replies(*where):
@@ -189,8 +208,8 @@ async def alert_reply(c: Channels, lead_id: UUID) -> None:
     )
 
 
-def _untold_payments(*where):
-    """Replies about invoices, which the seller has not been told about yet."""
+def _untold(event_type: str, *where):
+    """Replies about invoices, or answered calls, which the seller has not been told about yet."""
     told = aliased(Event)
     later = select(told.id).where(
         told.lead_id == Event.lead_id, told.type == "seller_notified", told.id > Event.id
@@ -198,7 +217,7 @@ def _untold_payments(*where):
     return (
         select(Event)
         .where(
-            Event.type == "payment_reply",
+            Event.type == event_type,
             Event.payload["tell"].astext == "true",
             ~later.exists(),
             *where,
@@ -211,7 +230,7 @@ async def alert_payment(c: Channels, lead_id: UUID) -> None:
     if not await c.redis.set(f"alerting:payment:{lead_id}", 1, nx=True, ex=CLAIM_SECONDS):
         return
     async with c.sessionmaker() as db:
-        event = await db.scalar(_untold_payments(Event.lead_id == lead_id).limit(1))
+        event = await db.scalar(_untold("payment_reply", Event.lead_id == lead_id).limit(1))
         if event is None:
             return
         lead = await db.get(Lead, lead_id)
@@ -236,9 +255,37 @@ async def alert_payment(c: Channels, lead_id: UUID) -> None:
     await _alert(c, seller, name, values, payload, lead_id, DAILY_LIMIT)
 
 
-async def payments_without_alert(db: AsyncSession) -> list[UUID]:
+async def alert_call(c: Channels, lead_id: UUID) -> None:
+    """The assistant has promised that the seller will call."""
+    if not await c.redis.set(f"alerting:call:{lead_id}", 1, nx=True, ex=CLAIM_SECONDS):
+        return
+    async with c.sessionmaker() as db:
+        if await db.scalar(_untold("call_ended", Event.lead_id == lead_id).limit(1)) is None:
+            return
+        lead = await db.get(Lead, lead_id)
+        if lead is None or lead.status == "lost":
+            return
+        seller = await db.get(Seller, lead.seller_id)
+        answers = await db.scalar(
+            select(Message.body)
+            .where(Message.lead_id == lead_id, Message.channel == "voice")
+            .order_by(Message.sent_at.desc())
+            .limit(1)
+        )
+    values = [
+        one_line(lead.buyer_name, "a buyer"),
+        one_line(lead.product_asked, "your product"),
+        one_line(summary(json.loads(answers or "{}")), "please ask, nothing clear was said"),
+        one_line(lead.buyer_phone, "see LeadLocker"),
+        f"{c.base_url}/leads/{lead.id}",
+    ]
+    limit = DAILY_LIMIT if lead.tier == "hot" else DAILY_LIMIT - KEPT_FOR_HOT
+    await _alert(c, seller, "seller_call_answered", values, {"kind": "call"}, lead_id, limit)
+
+
+async def without_alert(db: AsyncSession, event_type: str) -> list[UUID]:
     recent = func.now() - timedelta(hours=1), func.now() - timedelta(seconds=20)
-    events = await db.scalars(_untold_payments(Event.created_at.between(*recent)).limit(200))
+    events = await db.scalars(_untold(event_type, Event.created_at.between(*recent)).limit(200))
     return list({event.lead_id for event in events})
 
 

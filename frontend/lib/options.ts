@@ -28,6 +28,8 @@ export const OUTCOMES = [
   "too_soon", "hourly_limit", "budget_hit", "undeliverable",
   "quote_sent", "quote_chase_off", "waiting", "skipped", "failed",
   "invoice_paid", "disputed", "too_late", "not_due_yet", "payment_reminders_off", "rescheduled",
+  "buyer_answered_call", "lead_cold", "voice_off", "on_dnd_list", "already_called",
+  "call_too_late", "voice_budget_hit", "call_failed",
 ] as const;
 
 // What a seller can do with an invoice; the names are also the paths in the API

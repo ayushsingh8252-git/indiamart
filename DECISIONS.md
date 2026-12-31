@@ -32,6 +32,22 @@ Where the spec was unclear, outdated or in conflict, this is what we do instead.
 | 9 | When to call | 4 hours after the first follow-up with no reply. The spec gives three timings; Section 1 wins |
 | 12 | Landing page | "17 of 40" is shown as an example. "Works with" is plain text, with no logos until permission is given |
 
+## Phase 9
+
+- **Only a simulated phone provider.** The settings do not accept a real one. Sarvam or Bolna is added once the DLT registration is done and one is chosen. A new provider only has to dial, wait, hang up and return the transcript.
+- **When:** 4 hours after the day 1 reminder, if the buyer has not answered. The spec gives three timings; this follows Section 1 ("after first follow-up + 4 hours").
+- **Who:** hot and warm leads of sellers with calls allowed. A reply, a quote, "won" or "lost" cancels the call.
+- **All rules are checked again just before dialing:** DND list, 10:00–19:00, budget, 50 calls a day per seller, pauses. The last call starts at 18:57, so that it is over by 19:00.
+- **Two-minute limit:** our own clock hangs up 120 seconds after the buyer picks up, whatever the provider does. It rings for at most 45 seconds.
+- **One attempt per lead,** even if the call fails or our server stops. The same buyer is also not called again within 7 days for another lead of that seller.
+- **Budget:** the price of a full two minutes is set aside before each call and the unused part is returned, so the ₹300 cannot be exceeded. The simulation counts ₹3.50 a minute.
+- **Script:** the AI disclosure comes first, to fit in the first 5 seconds. The last line is the one from Section 1, without the owner's name, which nobody has entered. If a product name contains a price, it is left out.
+- **Answers** must be in the buyer's own words. Rules read them first; AI only fills gaps. They appear on the lead and in the score reason. The score itself does not change.
+- **After an answered call** the enquiry reminders stop, and the seller is alerted, because the assistant has promised a call back. The spec does not mention this alert.
+- **"Don't call me"** puts the buyer on that seller's DND list for calls and stops the reminders.
+- **No new tables.** A planned call is a row in `followups` (`voice_call`). The answers are stored as JSON in `messages.body`.
+- **At most 5 calls at once,** so that calls never delay first replies.
+
 ## Phase 8
 
 - **Adding an invoice marks the lead as won.** Enquiry and quote reminders stop, payment reminders continue.
@@ -139,7 +155,7 @@ Where the spec was unclear, outdated or in conflict, this is what we do instead.
 - **Limits:** 10 login tries and 3 login links per email every 15 minutes.
 - **Delivery states:** choosing none means all of India.
 - **WhatsApp step:** only saves the number. Connecting to Meta is Phase 3.
-- **Owner name:** in the data model but not in the spec's sign-up form, so nothing collects it yet. Voice calls (Phase 9) need it.
+- **Owner name:** in the data model but not in the spec's sign-up form, so nothing collects it yet.
 
 ## Phase 0
 
