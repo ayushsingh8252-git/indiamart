@@ -8,5 +8,5 @@ Not being built now.
 - **Email provider:** not named in the spec. Login links and the daily "no leads" alert need one before going live.
 - **Email verification at sign-up:** not in the spec. Without it, someone can sign up with an address they do not own.
 - **Expired WhatsApp token:** sends fail and are logged, but the seller is not told. Suggested for Phase 5 with seller notifications.
-- **STOP per seller:** today one STOP blocks every seller on LeadLocker. Changing it needs a new column.
+- **Score reasons in Hindi:** they are stored as English text.
 - **Hindi and Gujarati messages to buyers:** templates are in English only. Each language needs its own approval from Meta.

@@ -222,10 +222,23 @@ class WaTemplate(Base):
 
 
 class DndSuppression(Base):
-    """People who must not be contacted. Any reason blocks calls; "whatsapp_stop" blocks both."""
+    """People who must not be contacted. Any reason blocks calls; "whatsapp_stop" blocks both.
+
+    Without a seller, the row applies to every seller.
+    """
 
     __tablename__ = "dnd_suppression"
+    __table_args__ = (
+        UniqueConstraint(
+            "phone",
+            "seller_id",
+            name="uq_dnd_suppression_phone_seller",
+            postgresql_nulls_not_distinct=True,
+        ),
+    )
 
-    phone: Mapped[Str] = mapped_column(primary_key=True)
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    phone: Mapped[Str]
+    seller_id: Mapped[SellerId | None]
     reason: Mapped[Str]
     added_at: Mapped[CreatedAt]

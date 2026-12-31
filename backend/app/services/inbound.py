@@ -76,8 +76,10 @@ async def handle_reply(db: AsyncSession, seller_id: UUID, message: Json) -> None
     if stop:
         await db.execute(
             insert(DndSuppression)
-            .values(phone=phone, reason=OPTED_OUT)
-            .on_conflict_do_update(index_elements=["phone"], set_={"reason": OPTED_OUT})
+            .values(phone=phone, seller_id=seller_id, reason=OPTED_OUT)
+            .on_conflict_do_update(
+                constraint="uq_dnd_suppression_phone_seller", set_={"reason": OPTED_OUT}
+            )
         )
 
     same_buyer = Lead.buyer_phone == phone
@@ -133,7 +135,7 @@ async def handle_failure(db: AsyncSession, seller_id: UUID, status: Json) -> Non
     message = await db.scalar(
         select(Message).where(Message.wa_message_id == status["id"], Message.seller_id == seller_id)
     )
-    if message is None or message.template_name != "first_reply":
+    if message is None or message.template_name not in ("first_reply", "first_reply_price"):
         return
     lead = await db.scalar(
         select(Lead).where(Lead.id == message.lead_id).with_for_update(key_share=True)

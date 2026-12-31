@@ -32,15 +32,28 @@ Where the spec was unclear, outdated or in conflict, this is what we do instead.
 | 9 | When to call | 4 hours after the first follow-up with no reply. The spec gives three timings; Section 1 wins |
 | 12 | Landing page | "17 of 40" is shown as an example. "Works with" is plain text, with no logos until permission is given |
 
+## Phase 4
+
+- **The model's answer is checked, not trusted.** If the reason has a number or a known place the buyer did not mention, the lead becomes Warm with "needs manual review". A made-up place that is not on our list of cities and states could still get through.
+- **Done in code, not by the model:** 15 points off outside the delivery states, 5 points extra for repeat buyers, and the tier limits.
+- **Spam** needs both the model's opinion and a match with the spec's word list. Without a model, a match and no quantity is enough. A word the seller uses in their own product text ("job work") does not count.
+- **Cold leads** still get WhatsApp messages. Only spam does not.
+- **Speed before AI:** the first reply waits for the score, so the model gets under 3 seconds in total. If both providers are slow, down or over their limit, simple rules score the lead at once. It is not scored again later. The spec asked to queue such leads, which would delay the reply.
+- **Rule-based scores:** 45 without a quantity. With one: 50, plus 10 for a known city and 10 for urgency.
+- **Groq limits:** its page lists 10 requests a minute and 100 a day for this model (December 2026). After that, Gemini takes over.
+- **AI budget:** ₹200 per seller per month. The dollar rate is set a little high (₹95), so the cap is reached early rather than late. Prices are in `backend/app/services/llm.py`.
+- **Price in the first reply:** copied exactly from the seller's product text, and only if one line matches every word of the product and has one price. It is a separate template, `first_reply_price`. Until Meta approves it, the version without a price is sent.
+- **Score reasons** are in English only for now.
+
 ## Phase 3
 
 - **Message texts** differ from the spec: neutral wording, and the seller's company name, so the buyer knows who is writing. The full texts are in `backend/app/services/templates.py`.
-- **No price or catalogue link in the first reply yet.** The price version comes in Phase 4 with the check against the seller's own text. There is no catalogue page to link to.
+- **No catalogue link in the first reply.** There is no catalogue page to link to.
 - **Template names at Meta** are `leadlocker_first_reply_v1` and so on, so they cannot clash with ones the seller already has.
 - **Buyer replies** are handled before we answer Meta. If anything fails, Meta sends the event again.
 - **What counts as a reply:** everything, including photos, voice notes and reactions.
 - **One buyer, several enquiries:** a reply cancels follow-ups for all of that buyer's enquiries with that seller, but only one lead is marked as replied: the one they quoted, or else the latest.
-- **STOP** blocks WhatsApp to that number from every seller on LeadLocker, because the spec's table holds one row per phone number. It also marks the lead as lost.
+- **STOP** blocks WhatsApp to that number from that seller only (changed in Phase 4 at the owner's request: `dnd_suppression.seller_id`). Rows without a seller apply to everyone. It also marks the lead as lost.
 - **A crash during sending** can lose a message but never sends it twice. The spec's follow-up states gain `sending`.
 - **Undelivered first replies** (for example, no WhatsApp on that number) turn the lead back to untouched, so the seller sees it.
 - **Only Indian mobile numbers** get automatic messages. Prices for other countries are different, so the budget would be wrong.

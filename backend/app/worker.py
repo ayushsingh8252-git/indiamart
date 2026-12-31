@@ -14,6 +14,8 @@ from app.intake import process_payload
 from app.models import AuthToken, Followup, Lead, Seller, WaTemplate, WebhookInbox
 from app.security import sha256
 from app.services.guards import IST
+from app.services.lead_scoring import score_lead
+from app.services.llm import make_llm
 from app.services.outbound import deliver
 from app.services.templates import TEMPLATES, sync_templates
 from app.services.whatsapp import make_whatsapp
@@ -54,9 +56,33 @@ async def send_magic_link(ctx: dict, seller_id: str) -> None:
 
 async def process_lead(ctx: dict, inbox_id: str) -> None:
     async with ctx["sessionmaker"]() as db:
-        followup_id = await process_payload(db, UUID(inbox_id))
+        lead_id = await process_payload(db, UUID(inbox_id))
+    if lead_id:
+        await score_and_reply(ctx, str(lead_id))
+
+
+async def score_and_reply(ctx: dict, lead_id: str) -> None:
+    followup_id = await score_lead(ctx["sessionmaker"], ctx["llm"], UUID(lead_id))
     if followup_id:
         await send_followup(ctx, str(followup_id))
+
+
+async def queue_unscored_leads(ctx: dict) -> None:
+    """A lead stays unscored only if the worker stopped halfway."""
+    async with ctx["sessionmaker"]() as db:
+        unscored = await db.scalars(
+            select(Lead.id)
+            .where(
+                Lead.score.is_(None),
+                Lead.created_at < func.now() - timedelta(minutes=1),
+                Lead.created_at > func.now() - timedelta(days=2),
+            )
+            .order_by(Lead.created_at)
+            .limit(200)
+        )
+        ids = unscored.all()
+    for lead_id in ids:
+        await ctx["redis"].enqueue_job("score_and_reply", str(lead_id))
 
 
 async def send_followup(ctx: dict, followup_id: str) -> None:
@@ -168,17 +194,27 @@ async def startup(ctx: dict) -> None:
     ctx["sessionmaker"] = make_sessionmaker(ctx["engine"])
     ctx["email"] = make_email_sender(settings)
     ctx["whatsapp"] = make_whatsapp(settings)
+    ctx["llm"] = make_llm(settings, ctx["redis"])
 
 
 async def shutdown(ctx: dict) -> None:
+    await ctx["llm"].close()
     await ctx["whatsapp"].close()
     await ctx["engine"].dispose()
 
 
 class WorkerSettings:
-    functions = [ping, send_magic_link, process_lead, send_followup, sync_seller_templates]
+    functions = [
+        ping,
+        send_magic_link,
+        process_lead,
+        score_and_reply,
+        send_followup,
+        sync_seller_templates,
+    ]
     cron_jobs = [
         cron(process_missed_leads, second=0),
+        cron(queue_unscored_leads, second=15),
         cron(queue_due_followups, second=30),
         cron(sync_waiting_templates, minute={5, 15, 25, 35, 45, 55}),
         cron(warn_silent_feeds, hour=9, minute=0),

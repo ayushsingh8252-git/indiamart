@@ -3,6 +3,7 @@ import json
 import logging
 import time
 from datetime import timedelta
+from decimal import Decimal
 
 import pytest
 from sqlalchemy import func, select, update
@@ -10,6 +11,7 @@ from sqlalchemy import func, select, update
 from app.db import make_engine, make_sessionmaker
 from app.main import HideWebhookSecret, app
 from app.models import Event, Lead, WebhookInbox
+from app.services.llm import Llm
 from app.worker import (
     delete_old_raw_leads,
     process_lead,
@@ -49,6 +51,8 @@ def ctx(client):
         "sessionmaker": app.state.sessionmaker,
         "email": Outbox(),
         "whatsapp": app.state.whatsapp,
+        "llm": Llm([], Decimal(95)),
+        "redis": app.state.redis,
     }
 
 
@@ -91,9 +95,9 @@ async def test_push_becomes_a_lead(seller, url, ctx):
     assert lead.buyer_city == "Noida"
     assert lead.product_asked == "Caustic Soda Flakes"
     assert lead.requirement_text == LEAD["QUERY_MESSAGE"]
-    assert lead.quantity_text is None
+    assert lead.quantity_text == "500 kg"
     assert (lead.query_type, lead.buyer_state) == ("W", "Uttar Pradesh")
-    assert (lead.status, lead.score) == ("new", None)
+    assert (lead.status, lead.tier) == ("scored", "hot")
 
     [event] = [e for e in await rows(Event) if e.type == "lead_received"]
     assert (event.type, event.lead_id) == ("lead_received", lead.id)

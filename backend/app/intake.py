@@ -9,14 +9,12 @@ from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import Event, Followup, Lead, WebhookInbox
+from app.models import Event, Lead, WebhookInbox
 from app.schemas import indian_mobile
-
-CATALOGUE_VIEW = "BIZ"
 
 
 class BadPayload(Exception):
@@ -72,11 +70,11 @@ def parse_lead(raw: str) -> tuple[dict[str, str | None], dict[str, str | None]]:
 
 
 async def process_payload(db: AsyncSession, inbox_id: UUID) -> UUID | None:
-    """Returns the first reply to send now, if any.
+    """Returns the new lead, if there is one.
 
     Safe to run twice: the row is locked, and a finished row is skipped.
     """
-    first_reply = None
+    lead_id = None
     inbox = await db.scalar(
         select(WebhookInbox)
         .where(WebhookInbox.id == inbox_id, WebhookInbox.processed_at.is_(None))
@@ -107,18 +105,5 @@ async def process_payload(db: AsyncSession, inbox_id: UUID) -> UUID | None:
                     payload=details,
                 )
             )
-            if lead["query_type"] == CATALOGUE_VIEW:
-                # They only looked at the catalogue, so "your enquiry" would be untrue
-                event, payload = "followup_skipped", {"reason": "catalogue_view"}
-            else:
-                first_reply = Followup(
-                    lead_id=lead_id,
-                    seller_id=inbox.seller_id,
-                    kind="first_reply",
-                    due_at=func.now(),
-                )
-                db.add(first_reply)
-                event, payload = "followup_scheduled", {"kind": "first_reply"}
-            db.add(Event(seller_id=inbox.seller_id, lead_id=lead_id, type=event, payload=payload))
     await db.commit()
-    return first_reply.id if first_reply else None
+    return lead_id

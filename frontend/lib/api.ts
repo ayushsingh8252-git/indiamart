@@ -77,7 +77,7 @@ export async function redirectIfLoggedIn() {
 
 export type WhatsApp = {
   connected: boolean;
-  templates: { name: "first_reply" | "followup_1" | "followup_2"; status: string }[];
+  templates: { name: "first_reply" | "first_reply_price" | "followup_1" | "followup_2"; status: string }[];
 };
 
 export const getWhatsApp = cache(async (): Promise<WhatsApp> => {

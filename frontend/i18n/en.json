@@ -145,5 +145,6 @@
   "error.wa_id": "The two IDs contain only digits. Please check them.",
   "error.wa_token": "Please paste the full access token.",
   "error.wa_rejected": "WhatsApp did not accept these details. Please copy them again from Meta.",
-  "error.wa_taken": "This WhatsApp number is already used by another account."
+  "error.wa_taken": "This WhatsApp number is already used by another account.",
+  "whatsapp.template.first_reply_price": "First reply with price"
 }

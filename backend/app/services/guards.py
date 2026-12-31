@@ -4,8 +4,9 @@ import re
 from datetime import UTC, date, datetime, timedelta, timezone
 from decimal import Decimal
 from typing import NamedTuple
+from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -64,8 +65,12 @@ async def check_whatsapp(
     # Prices are only known for India, and a landline cannot receive WhatsApp
     if not re.fullmatch(r"\+91[6-9]\d{9}", lead.buyer_phone or ""):
         return Block("not_an_indian_mobile")
-    suppressed = await db.get(DndSuppression, lead.buyer_phone)
-    if suppressed and suppressed.reason == OPTED_OUT:
+    opted_out = select(DndSuppression.id).where(
+        DndSuppression.phone == lead.buyer_phone,
+        DndSuppression.reason == OPTED_OUT,
+        or_(DndSuppression.seller_id == seller.id, DndSuppression.seller_id.is_(None)),
+    )
+    if await db.scalar(select(opted_out.exists())):
         return Block("buyer_opted_out")
     if not connected:
         return Block("whatsapp_not_connected")
@@ -97,10 +102,10 @@ async def check_whatsapp(
 
 
 async def add_usage(
-    db: AsyncSession, seller: Seller, month: date, units: int, cost: Decimal
+    db: AsyncSession, seller_id: UUID, kind: str, month: date, units: int, cost: Decimal
 ) -> None:
     row = insert(UsageMonthly).values(
-        seller_id=seller.id, month=month, kind="whatsapp", units=units, cost_rupees=cost
+        seller_id=seller_id, month=month, kind=kind, units=units, cost_rupees=cost
     )
     await db.execute(
         row.on_conflict_do_update(

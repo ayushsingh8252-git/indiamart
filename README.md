@@ -2,7 +2,7 @@
 
 Helps IndiaMART sellers reply to every lead and chase every quote and payment on WhatsApp.
 
-**Status: Phase 3.** Each new lead gets a first WhatsApp reply, and any answer from the buyer cancels all scheduled follow-ups. Locally, WhatsApp is simulated.
+**Status: Phase 4.** Each new lead gets a quality score (hot, warm or cold, with a reason) and a first WhatsApp reply. Any answer from the buyer cancels all scheduled follow-ups. Locally, WhatsApp is simulated.
 
 ## Run it
 
@@ -52,6 +52,12 @@ With `WHATSAPP_BACKEND=mock` (the local default) nothing is really sent.
    ```sh
    docker compose exec api python -m app.dev_reply +919999999999 "Yes, need 500 kg"
    ```
+
+## Turn on AI scoring
+
+Put a key from [Groq](https://console.groq.com) in `GROQ_API_KEY`, and one for Gemini, the fallback, in `GEMINI_API_KEY`. Then restart with `docker compose up -d`. Without keys, leads are scored by simple rules.
+
+Phone numbers and email addresses are removed from a buyer's text before it is sent. Use paid keys: Google may use free-tier text to improve its products.
 
 ## Use the real WhatsApp
 

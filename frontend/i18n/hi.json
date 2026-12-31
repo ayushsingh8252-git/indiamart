@@ -145,5 +145,6 @@
   "error.wa_id": "दोनों ID में सिर्फ अंक होते हैं। कृपया जांचें।",
   "error.wa_token": "कृपया पूरा access token पेस्ट करें।",
   "error.wa_rejected": "WhatsApp ने यह जानकारी स्वीकार नहीं की। कृपया Meta से दोबारा कॉपी करें।",
-  "error.wa_taken": "यह WhatsApp नंबर किसी दूसरे खाते में इस्तेमाल हो रहा है।"
+  "error.wa_taken": "यह WhatsApp नंबर किसी दूसरे खाते में इस्तेमाल हो रहा है।",
+  "whatsapp.template.first_reply_price": "कीमत के साथ पहला जवाब"
 }

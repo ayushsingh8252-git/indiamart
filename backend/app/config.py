@@ -1,4 +1,5 @@
 import base64
+from decimal import Decimal
 from functools import lru_cache
 from typing import Literal, Self
 
@@ -25,6 +26,20 @@ class Settings(BaseSettings):
     meta_app_secret: str = ""
     meta_verify_token: str = ""
     meta_graph_version: str = Field(default="v26.0", pattern=r"^v\d+\.\d+$")
+
+    # Lead scoring. Without keys, leads are scored by simple rules
+    groq_api_key: str = ""
+    groq_model: str = "openai/gpt-oss-20b"
+    groq_requests_per_minute: int = Field(default=10, ge=1)
+    gemini_api_key: str = ""
+    gemini_model: str = "gemini-3.5-flash-lite"
+    # For the monthly budget only; set a little high, so the cap is reached early, not late
+    rupees_per_usd: Decimal = Field(default=Decimal(95), gt=0)
+
+    @field_validator("groq_model", "gemini_model", mode="before")
+    @classmethod
+    def empty_means_default(cls, value: str, info) -> str:
+        return value or cls.model_fields[info.field_name].default
 
     @property
     def app_secret(self) -> str:

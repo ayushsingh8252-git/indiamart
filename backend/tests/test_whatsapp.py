@@ -22,11 +22,13 @@ from app.models import (
     WaTemplate,
 )
 from app.services.guards import this_month
-from app.services.templates import EXAMPLE, TEMPLATES, one_line, render
+from app.services.llm import Llm
+from app.services.templates import EXAMPLE, TEMPLATES, example_for, one_line, render
 from app.services.whatsapp import Account, MetaWhatsApp, MockWhatsApp, WhatsAppError
 from app.worker import (
     process_lead,
     queue_due_followups,
+    score_and_reply,
     send_followup,
     sync_seller_templates,
     sync_waiting_templates,
@@ -61,12 +63,18 @@ def wa(client):
 
 @pytest.fixture
 def ctx(wa):
-    return {"sessionmaker": app.state.sessionmaker, "whatsapp": wa, "redis": app.state.redis}
+    return {
+        "sessionmaker": app.state.sessionmaker,
+        "whatsapp": wa,
+        "redis": app.state.redis,
+        "llm": Llm([], Decimal(95)),
+    }
 
 
 async def run_jobs(ctx):
     jobs = {
         "process_lead": process_lead,
+        "score_and_reply": score_and_reply,
         "send_followup": send_followup,
         "sync_seller_templates": sync_seller_templates,
     }
@@ -153,7 +161,7 @@ async def test_lead_gets_a_reply_and_buyer_answer_cancels_everything(connected, 
     await due_now(ctx)
     assert len(wa.sent) == 1
     assert await event_types() == [
-        "lead_received", "followup_scheduled", "wa_sent", "wa_received",
+        "lead_received", "scored", "followup_scheduled", "wa_sent", "wa_received",
     ]  # fmt: skip
     log = json.dumps([e.payload for e in await rows(Event)])
     assert "999999" not in log and "500 kg" not in log
@@ -437,7 +445,7 @@ async def test_rejected_send_costs_nothing_and_leaves_lead_untouched(connected, 
     [followup] = await rows(Followup)
     assert (followup.status, followup.cancelled_reason) == ("failed", "meta_132001")
     [lead] = await rows(Lead)
-    assert (lead.status, lead.first_contacted_at) == ("new", None)
+    assert (lead.status, lead.first_contacted_at) == ("scored", None)
 
 
 async def test_busy_whatsapp_is_retried(connected, wa, ctx):
@@ -460,7 +468,7 @@ async def test_undelivered_message_makes_the_lead_untouched_again(connected, ctx
     for _ in range(2):
         assert (await post_event(connected, value)).status_code == 200
     [lead] = await rows(Lead)
-    assert (lead.status, lead.first_contacted_at) == ("new", None)
+    assert (lead.status, lead.first_contacted_at) == ("scored", None)
     assert {f.kind: f.cancelled_reason for f in await rows(Followup)} == {
         "first_reply": "meta_131026",
         "chase_d1": "undeliverable",
@@ -553,9 +561,9 @@ async def test_lost_template_setup_is_repaired(connected, ctx):
 def test_texts_follow_metas_rules(name):
     body = TEMPLATES[name]
     assert len(body) <= 1024 and not body.startswith("{{") and not body.endswith("}}")
-    text = render(name, EXAMPLE)
-    assert "{{" not in text and all(value in text for value in EXAMPLE)
-    assert "₹" not in text and "STOP" in text
+    text = render(name, example_for(name))
+    assert "{{" not in text and all(value in text for value in example_for(name))
+    assert "₹" not in body and "STOP" in text
 
 
 def test_values_are_safe():
@@ -656,3 +664,53 @@ async def test_meta_errors(handler, code, retry):
     with pytest.raises(WhatsAppError) as error:
         await meta(handler).send_template(META, BUYER, "t", "en", [])
     assert (error.value.code, error.value.retry) == (code, retry)
+
+
+# --- STOP applies to one seller
+
+
+async def test_stop_to_one_seller_does_not_block_another(connected, wa, ctx):
+    await receive_lead(connected, ctx)
+    await reply(connected, "STOP")
+    await connected.post("/auth/signup", json=SIGNUP | {"email": "b@example.com"})
+    await connected.post("/onboarding/wa/connect", json=ACCOUNT | {"wa_phone_id": "333333"})
+    await receive_lead(connected, ctx)
+    assert len(wa.sent) == 2
+    await reply(connected, "STOP", id="wamid.in2", phone_id="333333")
+    await receive_lead(connected, ctx, UNIQUE_QUERY_ID="2")
+    assert len(wa.sent) == 2
+    assert len(await rows(DndSuppression)) == 2
+
+
+async def test_block_without_a_seller_applies_to_everyone(connected, wa, ctx):
+    async with app.state.sessionmaker() as db:
+        db.add(DndSuppression(phone=BUYER, reason="whatsapp_stop"))
+        await db.commit()
+    await receive_lead(connected, ctx)
+    assert wa.sent == []
+
+
+# --- Price in the first reply
+
+
+async def test_first_reply_quotes_the_sellers_own_price(connected, wa, ctx):
+    text = "Caustic soda flakes, ₹42-48 per kg\nSoda ash, ₹30 per kg"
+    await connected.post("/onboarding/catalogue", json={"catalogue_text": text})
+    await receive_lead(connected, ctx)
+    [(_, _, name, values)] = wa.sent
+    assert name == "leadlocker_first_reply_price_v1"
+    assert values[-1] == "₹42-48 per kg"
+
+
+async def test_no_price_until_that_text_is_approved(connected, wa, ctx):
+    text = "Caustic soda flakes, ₹42-48 per kg"
+    await connected.post("/onboarding/catalogue", json={"catalogue_text": text})
+    async with app.state.sessionmaker() as db:
+        await db.execute(
+            update(WaTemplate)
+            .where(WaTemplate.name == "first_reply_price")
+            .values(status="REJECTED")
+        )
+        await db.commit()
+    await receive_lead(connected, ctx)
+    assert wa.sent[0][2] == "leadlocker_first_reply_v1"

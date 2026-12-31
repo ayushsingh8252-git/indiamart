@@ -20,11 +20,19 @@ log = logging.getLogger("arq.worker")
 VERSION = 1
 LANGUAGE = "en"
 EXAMPLE = ["Prabhat", "Caustic Soda Flakes", "Asha Chemicals"]
+EXAMPLE_PRICE = "₹42-48 per kg"
 # {{1}} buyer, {{2}} product, {{3}} seller
 TEMPLATES = {
     "first_reply": (
         "Hi {{1}}, your IndiaMART enquiry about {{2}} has been received by {{3}}. "
         "Our team will contact you on this number. "
+        "You can reply here with the quantity and delivery city. "
+        "To stop these messages, reply STOP."
+    ),
+    # {{4}} price, copied from the seller's own product text
+    "first_reply_price": (
+        "Hi {{1}}, your IndiaMART enquiry about {{2}} has been received by {{3}}. "
+        "The listed price is {{4}}. Our team will confirm the details on this number. "
         "You can reply here with the quantity and delivery city. "
         "To stop these messages, reply STOP."
     ),
@@ -42,6 +50,10 @@ TEMPLATES = {
 def meta_name(name: str) -> str:
     """Prefixed, so it cannot clash with templates the seller already has."""
     return f"leadlocker_{name}_v{VERSION}"
+
+
+def example_for(name: str) -> list[str]:
+    return [*EXAMPLE, EXAMPLE_PRICE] if name == "first_reply_price" else EXAMPLE
 
 
 def one_line(value: str | None, default: str) -> str:
@@ -95,7 +107,7 @@ async def sync_templates(
         if template is None:
             try:
                 template = await whatsapp.create_template(
-                    account, meta_name(name), LANGUAGE, body, EXAMPLE
+                    account, meta_name(name), LANGUAGE, body, example_for(name)
                 )
             except WhatsAppError as exc:
                 log.warning("Could not create %s for seller %s: %s", name, seller_id, exc)

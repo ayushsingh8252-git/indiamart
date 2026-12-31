@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.models import Event, Followup, Lead, Message, Seller, WaTemplate
 from app.services import guards
+from app.services.catalogue import find_price
 from app.services.templates import account_for, meta_name, render, template_values
 from app.services.whatsapp import WhatsApp, WhatsAppError
 
@@ -54,6 +55,13 @@ async def deliver(
         )
         name = TEMPLATE_FOR_KIND[followup.kind]
         template = await db.get(WaTemplate, (seller.id, name))
+        values = template_values(lead, seller)
+        price = find_price(seller.catalogue_text, lead.product_asked)
+        if name == "first_reply" and price:
+            with_price = await db.get(WaTemplate, (seller.id, "first_reply_price"))
+            if with_price and with_price.status == "APPROVED":
+                name, template = "first_reply_price", with_price
+                values.append(price)
         account = account_for(seller)
         ids = {"seller_id": seller.id, "lead_id": lead.id}
 
@@ -73,10 +81,9 @@ async def deliver(
             return
 
         month, cost = guards.this_month(), guards.price(template.category)
-        await guards.add_usage(db, seller, month, 1, cost)
+        await guards.add_usage(db, seller.id, "whatsapp", month, 1, cost)
         followup.status = "sending"
         followup.sent_at = func.now()
-        values = template_values(lead, seller)
         phone, language, category = lead.buyer_phone, template.language, template.category
         await db.commit()
 
@@ -92,7 +99,7 @@ async def deliver(
             return
         followup = await db.get(Followup, followup_id)
         if error:
-            await guards.add_usage(db, seller, month, -1, -cost)
+            await guards.add_usage(db, seller.id, "whatsapp", month, -1, -cost)
             age = datetime.now(UTC) - followup.created_at
             if error.retry and age < RETRY_FOR and lead.first_reply_at is None:
                 followup.status = "scheduled"
