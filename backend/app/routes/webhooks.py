@@ -35,11 +35,15 @@ async def read_body(request: Request) -> str | None:
 
 async def save(request: Request, secret: str, raw: str | None) -> UUID | None:
     async with request.app.state.sessionmaker() as db:
-        seller_id = await db.scalar(
-            select(Seller.id).where(Seller.indiamart_webhook_secret == secret)
-        )
-        if seller_id is None:
+        seller = await db.scalar(select(Seller).where(Seller.indiamart_webhook_secret == secret))
+        if seller is None:
             raise HTTPException(404, "unknown_address")
+        seller_id = seller.id
+        if seller.deletion_requested_at:  # nothing new is stored; IndiaMART still has the lead
+            reason = {"reason": "account_closing"}
+            db.add(Event(seller_id=seller_id, type="lead_not_stored", payload=reason))
+            await db.commit()
+            return None
         if raw is None:
             db.add(Event(seller_id=seller_id, type="webhook_error", payload={"reason": "too_big"}))
             await db.commit()

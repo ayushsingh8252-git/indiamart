@@ -1,4 +1,4 @@
-import { LogOut, MessageCircle, Package, PhoneOutgoing, Plug } from "lucide-react";
+import { LogOut, MessageCircle, Package, PhoneOutgoing, Plug, UserRound } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
 
@@ -30,6 +30,10 @@ async function SetUp() {
       <Link href="/onboarding/catalogue" className={item}>
         <Package aria-hidden className="size-5 text-primary" />
         {t("nav.products")}
+      </Link>
+      <Link href="/account" className={item}>
+        <UserRound aria-hidden className="size-5 text-primary" />
+        {t("account.title")}
       </Link>
       <form action={logout} className="mt-4 border-t border-border pt-4">
         <button className={item}>

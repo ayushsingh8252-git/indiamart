@@ -32,6 +32,24 @@ Where the spec was unclear, outdated or in conflict, this is what we do instead.
 | 9 | When to call | Changed in step 3: 4 hours after the first message with no reply |
 | 12 | Landing page | "17 of 40" is shown as an example. "Works with" is plain text, with no logos until permission is given |
 
+## Step 6 after Phase 9: privacy, deletion and launch polish
+
+- **Two new columns in `sellers`:** `deletion_requested_at`, needed for the 30 days approved by the owner, and `last_seen_at`. The spec asks for "last login", but a login lasts 30 days, so the last visit says more. It is exact to the hour.
+- **Deleting an account:** messages, calls and alerts stop at once, and planned ones are cancelled. IndiaMART still gets its 200, but new leads are not stored. A buyer's STOP still counts. Until the day, logging in leads only to "Keep my account", a download and logging out.
+- **No password is asked,** only a tick: sellers who use login links may not know it. An email goes out at once and again two days before, once there is an email provider.
+- **After 30 days everything goes,** including PDFs, transcripts, consents and events. One event without any details remains. The number of days is `ACCOUNT_DELETION_DAYS`.
+- **To be checked by a lawyer:** Rule 8(3) of the DPDP Rules 2025 seems to ask for personal data and logs to be kept for at least a year after use, from May 2027. That does not fit with deleting after 30 days, or at a buyer's request.
+- **Deleting one buyer** covers all of their leads with that seller and IndiaMART's raw copies. A wish to get no messages or calls is kept, or we could not respect it. Buyers who write to LeadLocker: `python -m app.delete_buyer`.
+- **24 months** count from the last message, quote, invoice or call, not from the day of the lead. Old events go too, except the stop of all AI calls.
+- **Limits per internet address:** 20 sign-ups, 60 logins, 20 login links and 30 opened links in 15 minutes. Generous, because many phones in India share one address. IndiaMART's address has no limit: refusing leads could make it switch the feed off.
+- **Sentry** covers the API and the worker, not the web pages. Everything that could be personal is removed: messages, addresses, cookies and values.
+- **The landing page** says "Example" above its numbers. "Works with" is text without logos, and says that LeadLocker belongs to neither company.
+- **`/admin`** only shows things. The password is `ADMIN_PASSWORD`, any user name works, and the page does not exist without it. Nothing about buyers is shown.
+- **Monthly income** is the number of paying sellers times ₹1,999. It stays ₹0 until billing exists.
+- **Our cost** leaves out WhatsApp messages to buyers, because Meta bills each seller directly.
+- **"May leave"** means: deleting the account, not seen for a week, or no leads for a week. Sellers in their first week do not count.
+- **Emails to the owner:** the week every Monday at 9:10, and sellers without leads every day at 9:05, only if there are any.
+
 ## Step 5 after Phase 9: one-button WhatsApp
 
 - **Meta's Embedded Signup, version 5.** Sellers can keep the WhatsApp Business app on their phone. The same button also works for a new number.

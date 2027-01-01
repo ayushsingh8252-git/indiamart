@@ -27,6 +27,13 @@ export function dateTime(date: string, lang: Lang): string {
   }).format(new Date(date));
 }
 
+export function day(date: string, lang: Lang): string {
+  return new Intl.DateTimeFormat(locale[lang], {
+    dateStyle: "medium",
+    timeZone: "Asia/Kolkata",
+  }).format(new Date(date));
+}
+
 /** For a day without a time, such as "2027-01-05". */
 export function dayOnly(date: string, lang: Lang): string {
   return new Intl.DateTimeFormat(locale[lang], {

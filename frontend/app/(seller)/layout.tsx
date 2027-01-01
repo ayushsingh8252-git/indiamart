@@ -7,7 +7,7 @@ import { homeFor, requireSeller } from "@/lib/api";
 
 export default async function SellerLayout({ children }: { children: ReactNode }) {
   const seller = await requireSeller();
-  if (seller.onboarding_step !== "done") redirect(homeFor(seller));
+  if (homeFor(seller) !== "/dashboard") redirect(homeFor(seller));
   return (
     <Shell seller={seller}>
       <AutoRefresh />

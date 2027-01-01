@@ -58,6 +58,9 @@ class Seller(Base):
     llm_budget_used: Mapped[int] = mapped_column(server_default="0")
     onboarding_step: Mapped[Str] = mapped_column(server_default="im")  # im | wa | catalogue | done
     created_at: Mapped[CreatedAt]
+    last_seen_at: Mapped[Time | None]  # to the hour
+    # Nothing is sent from then on; deleted 30 days later. See services/privacy.py
+    deletion_requested_at: Mapped[Time | None]
 
 
 class Lead(Base):

@@ -34,6 +34,16 @@ export default async function SignupPage() {
               required
             />
           </Field>
+          <p>
+            {t("signup.privacy")}{" "}
+            <Link
+              href="/privacy"
+              target="_blank"
+              className="inline-flex min-h-11 items-center font-medium text-primary underline"
+            >
+              {t("privacy.title")}
+            </Link>
+          </p>
         </ActionForm>
       </Card>
       <p className="text-center">

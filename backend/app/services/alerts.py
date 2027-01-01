@@ -128,6 +128,8 @@ async def _alert(
     lead_id: UUID | None,
     limit: int,
 ) -> None:
+    if seller.deletion_requested_at:
+        return  # they are leaving, and missed alerts are only looked for within an hour
     counter = f"alerts:{seller.id}:{datetime.now(IST).date()}"
     async with c.redis.pipeline(transaction=True) as pipe:
         count, _ = await pipe.incr(counter).expire(counter, 2 * 86400).execute()

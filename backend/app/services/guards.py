@@ -133,6 +133,8 @@ async def check_call(
 
     `most` is what the longest allowed call costs.
     """
+    if seller.deletion_requested_at:
+        return Block("account_closing")
     if lead.first_reply_at is not None:
         return Block("buyer_replied")
     if lead.status != "first_sent":
@@ -220,6 +222,8 @@ async def check_whatsapp(
     manual: bool = False,
 ) -> Block | None:
     """Call with the lead and seller rows locked, so that two sends cannot both pass."""
+    if seller.deletion_requested_at:
+        return Block("account_closing")
     if quote and quote.status in ("won", "lost"):
         return Block("lead_closed")
     if answered(followup, lead, quote):

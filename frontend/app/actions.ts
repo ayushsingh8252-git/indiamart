@@ -49,6 +49,8 @@ const ERRORS: Record<string, MessageKey> = {
   quote_replaced: "error.quote_replaced",
   invoice_exists_already: "error.invoice_exists_already",
   calls_not_available: "error.calls_not_available",
+  sure: "error.sure",
+  busy: "error.busy",
 };
 
 type Result = { response: Response; error?: undefined } | { error: MessageKey };
@@ -167,6 +169,26 @@ export async function saveCatalogue(_: FormState, form: FormData) {
 export async function isIndiamartConnected(): Promise<boolean> {
   const response = await api("/onboarding/im/status");
   return response.ok && (await response.json()).connected;
+}
+
+export async function deleteAccount(_: FormState, form: FormData): Promise<FormState> {
+  const { error } = await send("/account/delete", { sure: form.get("sure") === "yes" });
+  if (error) return { error };
+  revalidatePath("/", "layout");
+  redirect("/account"); // says when it will be deleted
+}
+
+export async function keepAccount(): Promise<FormState> {
+  const { error } = await send("/account/keep");
+  if (error) return { error };
+  revalidatePath("/", "layout");
+  redirect("/");
+}
+
+export async function deleteBuyer(_: FormState, form: FormData): Promise<FormState> {
+  const { error } = await changeLead(form, "delete-buyer", { sure: form.get("sure") === "yes" });
+  if (error) return { error };
+  redirect("/leads");
 }
 
 const LEAD_ACTIONS: Record<string, { path: string; body?: unknown }> = {

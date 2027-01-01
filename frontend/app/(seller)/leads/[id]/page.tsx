@@ -3,9 +3,10 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
 
-import { sendNow, updateLead } from "@/app/actions";
+import { deleteBuyer, sendNow, updateLead } from "@/app/actions";
 import { ActionForm } from "@/components/action-form";
 import { CallCard } from "@/components/calls";
+import { Confirm } from "@/components/confirm";
 import { CallLink, WhatsAppLink } from "@/components/contact-links";
 import { Invoices } from "@/components/invoices";
 import { Quotes } from "@/components/quotes";
@@ -28,11 +29,24 @@ async function Actions({ lead }: { lead: LeadDetail }) {
       <input type="hidden" name="do" value={action} />
     </ActionForm>
   );
+  const remove = (
+    <details className="rounded-lg border border-border px-4 py-1">
+      <summary className="min-h-11 cursor-pointer py-2.5 font-medium">{t("buyer.delete")}</summary>
+      <div className="mt-2 mb-4 flex flex-col gap-4">
+        <p>{t("buyer.delete.body")}</p>
+        <ActionForm action={deleteBuyer} submit="buyer.delete.button" variant="danger">
+          {id}
+          <Confirm>{t("buyer.delete.sure")}</Confirm>
+        </ActionForm>
+      </div>
+    </details>
+  );
   if (["won", "lost", "spam"].includes(lead.status)) {
     return (
       <>
         <p>{t(lead.status === "won" ? "lead.closed.won" : "lead.closed")}</p>
         {simple("reopen", "lead.reopen", "secondary")}
+        {remove}
       </>
     );
   }
@@ -59,6 +73,7 @@ async function Actions({ lead }: { lead: LeadDetail }) {
               <LoseForm leadId={lead.id} />
             </div>
           </details>
+          {remove}
         </div>
       </details>
     </>

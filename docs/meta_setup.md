@@ -11,7 +11,7 @@ Start with this: it needs Meta's approval, twice.
 1. Create a [Meta app](https://developers.facebook.com/apps) with the WhatsApp use case, and connect your business portfolio.
 2. Under **Use cases > Customize > Tech Provider onboarding**, verify your business. Meta asks for the name, address, phone, email, website and perhaps documents.
 3. Then start the **App Review** for advanced access to `whatsapp_business_messaging` and `whatsapp_business_management`. Meta asks for:
-   - an app icon, a category and a **privacy policy on your website** (LeadLocker's comes in step 6 of the plan)
+   - an app icon, a category and a **privacy policy on your website** (LeadLocker's is at `https://YOUR-DOMAIN/privacy`. First fill in `BUSINESS_NAME`, `BUSINESS_ADDRESS` and `PRIVACY_EMAIL`. If Meta asks for data deletion instructions, give `https://YOUR-DOMAIN/privacy#delete`)
    - a video of a message that is sent from the app and arrives in WhatsApp
    - a video of a message template being created
 

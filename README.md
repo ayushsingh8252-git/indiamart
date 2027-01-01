@@ -2,7 +2,7 @@
 
 Helps IndiaMART sellers reply to every lead and chase every quote and payment on WhatsApp.
 
-**Status: Phase 9, plus the simple experience and the Quotes, Payments and AI calls pages.** Sellers start on a "Today" page that lists who to call and which payments to check, and says whether everything is working. If a good lead does not answer on WhatsApp within 4 hours, an AI assistant can phone the buyer once and note the quantity, city, date, budget and type of order. Locally, calls are simulated: nobody is phoned. Real calls through Sarvam are built but locked. They are off until the seller switches them on. Sellers add invoices, and LeadLocker reminds the buyer 1 day before the due date, on the day, and 7 and 15 days after. It reads answers such as "paid" or "will pay on Monday", and shows the rupees recovered. Sellers also add the quotes they send, by PDF or by hand, and LeadLocker reminds the buyer on days 2, 4, 7 and 14. Sellers see their numbers and leads on a dashboard, and can act on each lead. Each new lead gets a quality score (hot, warm or cold, with a reason), a first WhatsApp reply, and reminders on days 1, 3 and 7. Any answer from the buyer cancels the reminders and alerts the seller. Locally, WhatsApp is simulated.
+**Status: all phases except billing, which is postponed.** See "Before you open" for what is still needed. Sellers start on a "Today" page that lists who to call and which payments to check, and says whether everything is working. If a good lead does not answer on WhatsApp within 4 hours, an AI assistant can phone the buyer once and note the quantity, city, date, budget and type of order. Locally, calls are simulated: nobody is phoned. Real calls through Sarvam are built but locked. They are off until the seller switches them on. Sellers add invoices, and LeadLocker reminds the buyer 1 day before the due date, on the day, and 7 and 15 days after. It reads answers such as "paid" or "will pay on Monday", and shows the rupees recovered. Sellers also add the quotes they send, by PDF or by hand, and LeadLocker reminds the buyer on days 2, 4, 7 and 14. Sellers see their numbers and leads on a dashboard, and can act on each lead. Each new lead gets a quality score (hot, warm or cold, with a reason), a first WhatsApp reply, and reminders on days 1, 3 and 7. Any answer from the buyer cancels the reminders and alerts the seller. Locally, WhatsApp is simulated.
 
 ## Run it
 
@@ -104,6 +104,34 @@ With `WHATSAPP_BACKEND=mock` (the local default) nothing is really sent.
 ## When a seller asks for WhatsApp
 
 With the "Connect WhatsApp" button ([docs/meta_setup.md](docs/meta_setup.md)), sellers connect it themselves. Without it, or if they want help, they enter their number and tap "Set it up for me". Put your own address in `OWNER_EMAIL` to be told by email (this needs an email provider; locally the email appears in the worker log). The IDs and token go under "I have my WhatsApp details from Meta" in that seller's account.
+
+## Your own page
+
+Set `ADMIN_PASSWORD` in `.env` (12 characters or more), restart, and open `/admin`. Any user name works. It shows every seller, their last visit, your costs, the rupees recovered, and who may leave. With `OWNER_EMAIL` and an email provider you also get a weekly report, and a note when sellers get no leads.
+
+## Privacy and deletion
+
+The privacy policy is at `/privacy`. It shows marked placeholders until `BUSINESS_NAME`, `BUSINESS_ADDRESS` and `PRIVACY_EMAIL` are filled in. Have a lawyer read it.
+
+- **A seller leaves:** "Your account", then "Delete my account". Everything stops at once and is deleted after 30 days. Until then they can log in and come back.
+- **A buyer asks a seller:** "Delete this buyer" on the lead.
+- **A buyer writes to you:** this deletes them for every seller:
+
+  ```sh
+  docker compose exec api python -m app.delete_buyer +919812345678
+  ```
+
+- **Old leads** are deleted 24 months after the last contact.
+
+To get error reports, put the DSN of a [Sentry](https://sentry.io) project in `SENTRY_DSN`. The reports hold no names, numbers or messages.
+
+## Before you open
+
+1. A server with a public `https://` address, and daily database backups. The proxy in front must set `X-Forwarded-For`, or the limits against guessing passwords count everyone as one visitor.
+2. An email provider. Without it, login links and warnings are not sent.
+3. The business details above, and a lawyer's look at the privacy policy.
+4. Meta's approval: [docs/meta_setup.md](docs/meta_setup.md).
+5. Before AI calls: [docs/dlt_setup.md](docs/dlt_setup.md).
 
 ## Turn on AI scoring
 

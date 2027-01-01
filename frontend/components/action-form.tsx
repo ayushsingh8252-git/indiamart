@@ -10,7 +10,7 @@ import type { MessageKey } from "@/lib/i18n";
 type Props = {
   action: (state: FormState, form: FormData) => Promise<FormState>;
   submit: MessageKey;
-  variant?: "default" | "secondary";
+  variant?: "default" | "secondary" | "danger";
   disabled?: boolean;
   done?: ReactNode;
   children?: ReactNode;

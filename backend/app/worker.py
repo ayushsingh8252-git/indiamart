@@ -12,6 +12,7 @@ from app.db import make_engine, make_sessionmaker
 from app.email import make_email_sender
 from app.intake import process_payload
 from app.models import AuthToken, Event, Followup, Lead, Seller, WaTemplate, WebhookInbox
+from app.monitoring import start_monitoring
 from app.security import sha256
 from app.services.alerts import (
     Channels,
@@ -34,7 +35,9 @@ from app.services.guards import IST, VOICE_CALL
 from app.services.lead_scoring import score_lead
 from app.services.llm import make_llm
 from app.services.outbound import deliver
+from app.services.owner import no_leads_text, sellers_without_leads, weekly_report
 from app.services.payment_replies import read_reply, unread_replies
+from app.services.privacy import WARN_BEFORE, deletes_at, erase_closed_accounts, erase_old
 from app.services.templates import TEMPLATES, account_for, sync_templates
 from app.services.voice import make_voice
 from app.services.whatsapp import WhatsAppError, make_whatsapp, platform_account
@@ -334,7 +337,11 @@ async def warn_silent_feeds(ctx: dict) -> None:
         Lead.created_at > func.now() - timedelta(days=8),
     )
     async with ctx["sessionmaker"]() as db:
-        emails = await db.scalars(select(Seller.email).where(earlier.exists(), ~recent.exists()))
+        emails = await db.scalars(
+            select(Seller.email).where(
+                Seller.deletion_requested_at.is_(None), earlier.exists(), ~recent.exists()
+            )
+        )
         silent = emails.all()
     for email in silent:
         try:
@@ -358,8 +365,82 @@ async def delete_old_raw_leads(ctx: dict) -> None:
         await db.commit()
 
 
+async def tell_owner(ctx: dict, subject: str, text: str) -> None:
+    owner = get_settings().owner_email
+    if not owner or not await ctx["email"].send(owner, subject, text):
+        log.error("The owner did not get the email: %s", subject)
+
+
+async def tell_owner_of_silence(ctx: dict) -> None:
+    async with ctx["sessionmaker"]() as db:
+        silent = await sellers_without_leads(db)
+    if silent:
+        await tell_owner(ctx, "Sellers without leads since yesterday", no_leads_text(silent))
+
+
+async def send_weekly_report(ctx: dict) -> None:
+    async with ctx["sessionmaker"]() as db:
+        text = await weekly_report(db, f"{get_settings().public_base_url.rstrip('/')}/admin")
+    await tell_owner(ctx, "LeadLocker: your week", text)
+
+
+async def send_deletion_email(ctx: dict, seller: Seller, subject: str) -> bool:
+    day = deletes_at(seller).astimezone(IST)
+    return await ctx["email"].send(
+        seller.email,
+        subject,
+        f"Your LeadLocker account and all your leads will be deleted on {day:%d %B %Y}. "
+        "No messages or calls go out any more.\n\n"
+        "Did you change your mind, or was this not you? Log in before that day and press "
+        f'"Keep my account":\n{get_settings().public_base_url.rstrip("/")}/account',
+    )
+
+
+async def tell_seller_of_deletion(ctx: dict, seller_id: str) -> None:
+    async with ctx["sessionmaker"]() as db:
+        seller = await db.get(Seller, UUID(seller_id))
+    if seller and seller.deletion_requested_at:
+        await send_deletion_email(ctx, seller, "Your LeadLocker account is being deleted")
+
+
+async def warn_before_deletion(ctx: dict) -> None:
+    """Once, two days before."""
+    soon = func.now() - timedelta(days=get_settings().account_deletion_days) + WARN_BEFORE
+    warned = select(Event.id).where(
+        Event.seller_id == Seller.id,
+        Event.type == "deletion_warning_sent",
+        Event.created_at > Seller.deletion_requested_at,
+    )
+    async with ctx["sessionmaker"]() as db:
+        sellers = await db.scalars(
+            select(Seller).where(Seller.deletion_requested_at <= soon, ~warned.exists())
+        )
+        for seller in sellers.all():
+            try:
+                sent = await send_deletion_email(
+                    ctx, seller, "In 2 days your LeadLocker account is deleted"
+                )
+            except Exception:  # keep going for the other sellers
+                log.exception("Could not send a deletion email")
+                continue
+            if sent:
+                db.add(Event(seller_id=seller.id, type="deletion_warning_sent"))
+                await db.commit()
+
+
+async def delete_old_details(ctx: dict) -> None:
+    """Accounts whose 30 days are over, and leads older than 24 months."""
+    try:
+        accounts = await erase_closed_accounts(ctx["sessionmaker"])
+    finally:  # one job must not hold up the other
+        leads = await erase_old(ctx["sessionmaker"])
+    if accounts or leads:
+        log.info("Deleted accounts: %s, old leads: %s", accounts, leads)
+
+
 async def startup(ctx: dict) -> None:
     settings = get_settings()
+    start_monitoring(settings)
     ctx["engine"] = make_engine(settings.database_url)
     ctx["sessionmaker"] = make_sessionmaker(ctx["engine"])
     ctx["email"] = make_email_sender(settings)
@@ -391,6 +472,7 @@ class WorkerSettings:
         read_call,
         tell_owner_calls_stopped,
         check_whatsapp,
+        tell_seller_of_deletion,
         alert_seller_of_call,
         sync_seller_templates,
     ]
@@ -402,7 +484,11 @@ class WorkerSettings:
         cron(recover_lost_calls, second=50),
         cron(sync_waiting_templates, minute={5, 15, 25, 35, 45, 55}),
         cron(warn_silent_feeds, hour=9, minute=0),
+        cron(tell_owner_of_silence, hour=9, minute=5),
+        cron(send_weekly_report, weekday="mon", hour=9, minute=10),
+        cron(warn_before_deletion, hour=10, minute=0),
         cron(delete_old_raw_leads, hour=3, minute=0),
+        cron(delete_old_details, hour=3, minute=10, timeout=1800),
     ]
     timezone = IST
     on_startup = startup

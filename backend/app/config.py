@@ -25,6 +25,14 @@ class Settings(BaseSettings):
     email_backend: Literal["disabled", "log"] = "disabled"
     # Gets an email when a seller asks for WhatsApp to be connected
     owner_email: str = ""
+    # Opens the owner's page at /admin. Without it, that page does not exist
+    admin_password: str = Field(default="", pattern=r"^(.{12,})?$")
+    # Named in the privacy policy, which shows placeholders while these are empty
+    business_name: str = ""
+    business_address: str = ""
+    privacy_email: str = ""
+    account_deletion_days: int = Field(default=30, ge=3, le=365)
+    sentry_dsn: str = ""  # error reports; off if empty
     # "mock" pretends to send, so never use it on a server
     whatsapp_backend: Literal["disabled", "mock", "meta"] = "disabled"
     # AI calls. "mock" phones nobody. "sarvam" phones only the test numbers, until
@@ -60,7 +68,9 @@ class Settings(BaseSettings):
     # For the monthly budget only; set a little high, so the cap is reached early, not late
     rupees_per_usd: Decimal = Field(default=Decimal(95), gt=0)
 
-    @field_validator("voice_declared_on", "sarvam_agent_version", mode="before")
+    @field_validator(
+        "voice_declared_on", "sarvam_agent_version", "account_deletion_days", mode="before"
+    )
     @classmethod
     def empty_means_missing(cls, value: object, info) -> object:
         return cls.model_fields[info.field_name].default if value == "" else value

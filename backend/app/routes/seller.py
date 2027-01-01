@@ -1,5 +1,5 @@
 import logging
-from datetime import timedelta
+from datetime import date, timedelta
 from typing import Literal
 
 from fastapi import APIRouter
@@ -9,6 +9,8 @@ from sqlalchemy import func, select
 from app.deps import Config, CurrentSeller, Db, Queue
 from app.models import Event, Seller, WebhookInbox
 from app.schemas import CatalogueIn, SellerOut, WhatsAppIn
+from app.services import privacy
+from app.services.guards import IST
 
 router = APIRouter()
 log = logging.getLogger("uvicorn.error")
@@ -17,6 +19,7 @@ STEPS = ["im", "wa", "catalogue", "done"]
 
 class MeOut(SellerOut):
     indiamart_url: str
+    deletes_on: date | None  # only while the account is being closed
 
 
 def finish_step(seller: Seller, step: str) -> None:
@@ -28,9 +31,11 @@ def finish_step(seller: Seller, step: str) -> None:
 @router.get("/me")
 async def me(seller: CurrentSeller, config: Config) -> MeOut:
     base = config.public_base_url.rstrip("/")
+    deletes_at = privacy.deletes_at(seller)
     return MeOut(
         **SellerOut.model_validate(seller).model_dump(),
         indiamart_url=f"{base}/webhooks/indiamart/{seller.indiamart_webhook_secret}",
+        deletes_on=deletes_at.astimezone(IST).date() if deletes_at else None,
     )
 
 

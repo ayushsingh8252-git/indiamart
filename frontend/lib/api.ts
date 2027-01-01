@@ -1,6 +1,6 @@
 import "server-only";
 
-import { cookies } from "next/headers";
+import { cookies, headers as requestHeaders } from "next/headers";
 import { redirect } from "next/navigation";
 import { cache } from "react";
 
@@ -21,17 +21,28 @@ export type Seller = {
   delivery_states: string[];
   min_order_value: number | null;
   indiamart_url: string;
+  /** Only while the account is being closed. */
+  deletes_on: string | null;
 };
 
 /** Calls the API as the current seller. `body` is sent as JSON, or as a form if it is one. Throws only if the API cannot be reached. */
-export async function api(path: string, body?: unknown, timeout = 10_000): Promise<Response> {
+export async function api(
+  path: string,
+  body?: unknown,
+  timeout = 10_000,
+  more?: Record<string, string>,
+): Promise<Response> {
   const session = (await cookies()).get(SESSION)?.value;
+  // The last address is the one our own web server saw; earlier ones can be made up
+  const address = (await requestHeaders()).get("x-forwarded-for")?.split(",").at(-1)?.trim();
   const isForm = body instanceof FormData; // fetch sets the content type of a form
   return fetch(BASE + path, {
     method: body === undefined ? "GET" : "POST",
     headers: {
       ...(!isForm && { "content-type": "application/json" }),
       ...(session && { cookie: `${SESSION}=${session}` }),
+      ...(address && { "x-client-ip": address }),
+      ...more,
     },
     body: body === undefined ? undefined : isForm ? body : JSON.stringify(body),
     cache: "no-store",
@@ -69,6 +80,7 @@ export async function requireSeller(): Promise<Seller> {
 }
 
 export function homeFor(seller: Seller): string {
+  if (seller.deletes_on) return "/account";
   return seller.onboarding_step === "done" ? "/dashboard" : `/onboarding/${seller.onboarding_step}`;
 }
 
@@ -283,6 +295,15 @@ export const getInvoice = (id: string) =>
       }[];
     }
   >("invoices", id);
+
+export type Legal = { name: string; address: string; email: string; days: number };
+
+/** What the privacy policy has to name; the same for everyone. */
+export const getLegal = cache(async (): Promise<Legal> => {
+  const response = await api("/legal");
+  if (!response.ok) throw new Error(`GET /legal returned ${response.status}`);
+  return response.json();
+});
 
 export type WhatsApp = {
   connected: boolean;

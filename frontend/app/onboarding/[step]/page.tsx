@@ -1,6 +1,6 @@
 import { CircleCheck, CirclePlay } from "lucide-react";
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 
 import { connectWhatsApp, nextStep, saveCatalogue, saveWhatsApp } from "@/app/actions";
 import { ActionForm } from "@/components/action-form";
@@ -12,7 +12,7 @@ import { HelpLink } from "@/components/help-link";
 import { Card, Page } from "@/components/page";
 import { Field, Input, Select, Textarea } from "@/components/ui/field";
 import { WhatsAppStatus } from "@/components/whatsapp-status";
-import { getWhatsApp, requireSeller, type Seller } from "@/lib/api";
+import { getWhatsApp, homeFor, requireSeller, type Seller } from "@/lib/api";
 import { getTranslator } from "@/lib/i18n";
 import { CATEGORIES, STATES, STEPS, type Step } from "@/lib/options";
 
@@ -180,6 +180,7 @@ export default async function OnboardingPage({ params }: { params: Promise<{ ste
   const step = STEPS.find((s) => s === requested);
   if (!step) notFound();
   const seller = await requireSeller();
+  if (seller.deletes_on) redirect(homeFor(seller));
   const t = await getTranslator();
   const position = STEPS.indexOf(step);
   const done = seller.onboarding_step === "done";
@@ -229,6 +230,14 @@ export default async function OnboardingPage({ params }: { params: Promise<{ ste
         </ActionForm>
       )}
       <HelpLink />
+      {!done && (
+        <Link
+          href="/account"
+          className="inline-flex min-h-11 items-center self-center font-medium text-primary underline"
+        >
+          {t("account.title")}
+        </Link>
+      )}
     </Page>
   );
 }

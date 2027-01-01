@@ -3,8 +3,17 @@ import type { ReactNode } from "react";
 import { toggleLang } from "@/app/actions";
 import { Button } from "@/components/ui/button";
 import { getTranslator } from "@/lib/i18n";
+import { cn } from "@/lib/utils";
 
-export async function Page({ children }: { children: ReactNode }) {
+export async function Page({
+  children,
+  wide,
+  footer,
+}: {
+  children: ReactNode;
+  wide?: boolean;
+  footer?: ReactNode;
+}) {
   const t = await getTranslator();
   return (
     <>
@@ -14,7 +23,12 @@ export async function Page({ children }: { children: ReactNode }) {
           <Button variant="secondary">{t("language.switch")}</Button>
         </form>
       </header>
-      <main className="mx-auto flex max-w-md flex-col gap-4 p-4 pb-10">{children}</main>
+      <main
+        className={cn("mx-auto flex flex-col gap-4 p-4 pb-10", wide ? "max-w-4xl" : "max-w-md")}
+      >
+        {children}
+      </main>
+      {footer}
     </>
   );
 }

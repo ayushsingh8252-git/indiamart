@@ -57,7 +57,7 @@ docker compose exec postgres psql -U leadlocker -d leadlocker -c "select s.compa
 
 Enquiry types: `W` is a direct enquiry, `B` a bought lead, `WA` an enquiry on WhatsApp. `mock` as provider means the call was simulated.
 
-Calls and enquiries are deleted together with their lead. How long they must be kept is decided in step 6 of the plan (privacy and data deletion).
+Calls and enquiries are deleted together with their lead: 24 months after the last contact, or earlier if the buyer or the seller asks for deletion. Ask the operator whether proof of an enquiry must be kept longer, and export the list above regularly if so.
 
 ## Sources
 
