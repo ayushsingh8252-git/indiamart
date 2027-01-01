@@ -21,6 +21,7 @@ Not being built now.
 - **Ending the WhatsApp connection at Meta when an account is deleted:** our key is deleted, but the seller must remove LeadLocker in their WhatsApp Business app.
 - **Error reports from the web pages:** Sentry covers the API and the worker only.
 - **Deleted details in backups:** once there are backups, they must expire too, and the privacy policy must say when.
+- **Real screenshots in the IndiaMART guide:** drawings for now. Also check the steps with a real seller account, and whether they work in a phone's browser.
 - **Video guide:** not recorded yet. The "coming soon" boxes were removed, because they made the product look unfinished.
 - **Search for AI calls:** leads, quotes and payments can be searched.
 - **AI calls in Gujarati and other languages:** the assistant speaks Hindi and English.

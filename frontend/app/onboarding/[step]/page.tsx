@@ -7,9 +7,8 @@ import { Fold } from "@/components/fold";
 import { ActionForm } from "@/components/action-form";
 import { ConnectButton } from "@/components/connect-button";
 import { ConnectWhatsApp, PaymentCard } from "@/components/connect-whatsapp";
-import { ConnectionTest } from "@/components/connection-test";
-import { CopyField } from "@/components/copy-field";
 import { HelpLink } from "@/components/help-link";
+import { DoItForMe, IndiamartGuide, readPart } from "@/components/indiamart-guide";
 import { Card, SetUpPage } from "@/components/page";
 import { Field, Input, Select, Textarea } from "@/components/ui/field";
 import { WhatsAppStatus } from "@/components/whatsapp-status";
@@ -17,25 +16,8 @@ import { getWhatsApp, homeFor, requireSeller, type Seller } from "@/lib/api";
 import { getTranslator } from "@/lib/i18n";
 import { CATEGORIES, STATES, STEPS, type Step } from "@/lib/options";
 
-async function StepForm({ step, seller }: { step: Step; seller: Seller }) {
+async function StepForm({ step, seller }: { step: Exclude<Step, "im">; seller: Seller }) {
   const t = await getTranslator();
-  if (step === "im") {
-    return (
-      <>
-        <CopyField label={t("onboarding.im.address")} value={seller.indiamart_url} />
-        <ol className="flex list-decimal flex-col gap-2 pl-5">
-          <li>{t("onboarding.im.step1")}</li>
-          <li>{t("onboarding.im.step2")}</li>
-          <li>{t("onboarding.im.step3")}</li>
-          <li>{t("onboarding.im.step4")}</li>
-        </ol>
-        <ConnectionTest />
-        <ActionForm action={nextStep} submit="onboarding.im.submit">
-          <input type="hidden" name="step" value="im" />
-        </ActionForm>
-      </>
-    );
-  }
   if (step === "wa") {
     const { connected, expired, card, signup } = await getWhatsApp();
     const again = expired && signup !== null;
@@ -166,7 +148,14 @@ async function StepForm({ step, seller }: { step: Step; seller: Seller }) {
   );
 }
 
-export default async function OnboardingPage({ params }: { params: Promise<{ step: string }> }) {
+export default async function OnboardingPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ step: string }>;
+  searchParams: Promise<{ part?: string }>;
+}) {
+  const part = readPart((await searchParams).part);
   const requested = (await params).step;
   const step = STEPS.find((s) => s === requested);
   if (!step) notFound();
@@ -204,15 +193,22 @@ export default async function OnboardingPage({ params }: { params: Promise<{ ste
         </>
       )}
       <h1 className="text-2xl font-bold">{t(`onboarding.${step}.title`)}</h1>
-      <Card>
-        <StepForm step={step} seller={seller} />
-      </Card>
-      {!done && !(step === "wa" && seller.wa_number) && (
+      {step === "im" ? (
+        <>
+          <IndiamartGuide part={part} seller={seller} />
+          <DoItForMe company={seller.company_name} />
+        </>
+      ) : (
+        <Card>
+          <StepForm step={step} seller={seller} />
+        </Card>
+      )}
+      {!done && !(step === "wa" && seller.wa_number) && !(step === "im" && part === 6) && (
         <ActionForm action={nextStep} submit="onboarding.skip" variant="secondary">
           <input type="hidden" name="step" value={step} />
         </ActionForm>
       )}
-      <HelpLink />
+      {step !== "im" && <HelpLink />}
       {!done && (
         <Link
           href="/account"

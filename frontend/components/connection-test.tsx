@@ -1,58 +1,66 @@
 "use client";
 
-import { CircleAlert, CircleCheck } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { CircleCheck, Clock, LoaderCircle } from "lucide-react";
+import { useEffect, useState } from "react";
 
 import { isIndiamartConnected } from "@/app/actions";
 import { useT } from "@/components/i18n-provider";
 import { Button } from "@/components/ui/button";
 
-const WAIT_MS = 60_000;
+const TRIES = 200; // about 10 minutes
 const EVERY_MS = 3_000;
 
+/** Looks by itself whether something has arrived from IndiaMART. */
 export function ConnectionTest() {
   const t = useT();
-  const [state, setState] = useState<"idle" | "waiting" | "ok" | "failed">("idle");
-  const active = useRef(true);
+  const [state, setState] = useState<"waiting" | "ok" | "nothing">("waiting");
 
   useEffect(() => {
-    active.current = true;
+    if (state !== "waiting") return;
+    let active = true;
+    (async () => {
+      for (let tries = 0; active && tries < TRIES;) {
+        // While the seller is in IndiaMART there is nobody to tell; it is found on coming back
+        if (document.visibilityState === "visible") {
+          tries++;
+          // A failed check counts as "not yet": the next one may work
+          const connected = await isIndiamartConnected().catch(() => false);
+          if (active && connected) return setState("ok");
+        }
+        await new Promise((resolve) => setTimeout(resolve, EVERY_MS));
+      }
+      if (active) setState("nothing");
+    })();
     return () => {
-      active.current = false;
+      active = false;
     };
-  }, []);
-
-  async function test() {
-    setState("waiting");
-    const end = Date.now() + WAIT_MS;
-    while (active.current) {
-      // A failed check counts as "not yet": the next one may work
-      if (await isIndiamartConnected().catch(() => false)) return setState("ok");
-      if (Date.now() >= end) return setState("failed");
-      await new Promise((resolve) => setTimeout(resolve, EVERY_MS));
-    }
-  }
+  }, [state]);
 
   return (
-    <div className="flex flex-col gap-3">
-      <Button type="button" variant="secondary" onClick={test} disabled={state === "waiting"}>
-        {t(state === "waiting" ? "connection.checking" : "connection.test")}
-      </Button>
-      <div role="status">
-        {state === "waiting" && <p>{t("connection.waiting")}</p>}
-        {state === "ok" && (
-          <p className="flex gap-2 rounded-lg bg-success/10 p-3">
-            <CircleCheck aria-hidden className="size-6 shrink-0 text-success" />
-            {t("connection.ok")}
-          </p>
-        )}
-        {state === "failed" && (
-          <p className="flex gap-2 rounded-lg bg-destructive/10 p-3 text-destructive">
-            <CircleAlert aria-hidden className="size-6 shrink-0" />
+    <div role="status" data-connection={state}>
+      {state === "waiting" && (
+        <p className="flex gap-3 rounded-lg bg-surface p-3">
+          <LoaderCircle aria-hidden className="size-6 shrink-0 animate-spin text-primary" />
+          {t("connection.waiting")}
+        </p>
+      )}
+      {state === "ok" && (
+        <p className="flex gap-3 rounded-lg bg-success/10 p-3 font-medium">
+          <CircleCheck aria-hidden className="size-6 shrink-0 text-success" />
+          {t("connection.ok")}
+        </p>
+      )}
+      {state === "nothing" && (
+        <div className="flex flex-col gap-3 rounded-lg border-2 border-accent bg-accent/10 p-3">
+          <p className="flex gap-3">
+            <Clock aria-hidden className="size-6 shrink-0 text-accent" />
             {t("connection.failed")}
           </p>
-        )}
-      </div>
+          <Button type="button" variant="secondary" onClick={() => setState("waiting")}>
+            {t("connection.test")}
+          </Button>
+        </div>
+      )}
     </div>
   );
 }

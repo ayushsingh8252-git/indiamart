@@ -34,6 +34,9 @@ Where the spec was unclear, outdated or in conflict, this is what we do instead.
 
 ## Screens, after the six steps
 
+- **Connecting IndiaMART** is a guide with one thing per screen. The steps follow IndiaMART's help page of 1 June 2026, which only describes the website, so sellers are told to use that and not the app. The last screen looks for the test lead by itself.
+- **The pictures are drawings** until real screenshots are added (see README). They say so, and do not copy IndiaMART's logo or colours.
+- **"Do it for me"** opens a WhatsApp chat with us with the question already written. The seller's secret address is not in it, and the page says never to send an OTP.
 - **One choice on the Leads page:** best first, not contacted or newest. Before, a filter and an order could be combined, which was two things to understand.
 - **Search** looks at name, city, product and number, in any way the number is written. A search goes through all leads, not only the chosen list. What was typed stays out of the API log, because it is often a buyer's name or number.
 - **Quotes and payments** are searched in the same way, and also by quote or invoice number.
@@ -246,7 +249,7 @@ The order of work changed on 31 December 2026: simple experience, quotes and pay
 - **What IndiaMART gets back:** 200 for anything saved, even if unreadable. 503 if saving failed, so it sends the lead again. 404 for an address that belongs to no seller.
 - **Raw payloads** are deleted 30 days after processing. Unprocessed ones are kept.
 - **Repeated leads** are ignored and not logged as events.
-- **"Test connection"** turns green for anything IndiaMART sends in the last 60 seconds, including tests and repeats. The spec says "a lead", but a repeat proves the connection too.
+- **"Test connection"** turns green for anything IndiaMART sends in the last 10 minutes (60 seconds at first), including tests and repeats. The spec says "a lead", but a repeat proves the connection too.
 - **Events** hold no buyer details at all, not even hashed ones.
 - **The seller's secret address** is hidden in the API log, and database errors are logged without values.
 - **"No leads" email to sellers:** built, daily at 09:00 IST. It repeats each day until leads return or a week has passed. It needs an email provider.

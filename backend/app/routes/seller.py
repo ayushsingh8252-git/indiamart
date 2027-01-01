@@ -41,10 +41,11 @@ async def me(seller: CurrentSeller, config: Config) -> MeOut:
 
 @router.get("/onboarding/im/status")
 async def indiamart_status(seller: CurrentSeller, db: Db) -> dict[str, bool]:
-    """Anything IndiaMART sent in the last minute counts, even a test or a repeated lead."""
+    """Anything IndiaMART sent in the last 10 minutes counts, even a test or a repeated lead.
+    The seller sends it from IndiaMART's page and then has to find the way back to ours."""
     recent = select(WebhookInbox.id).where(
         WebhookInbox.seller_id == seller.id,
-        WebhookInbox.received_at > func.now() - timedelta(seconds=60),
+        WebhookInbox.received_at > func.now() - timedelta(minutes=10),
     )
     return {"connected": bool(await db.scalar(select(recent.exists())))}
 

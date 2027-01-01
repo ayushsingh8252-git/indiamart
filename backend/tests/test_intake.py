@@ -224,7 +224,9 @@ async def test_connection_status(seller, url):
     assert await connected() is False
     await seller.post(url, content=b"IndiaMART test")
     assert await connected() is True
-    await change(WebhookInbox, received_at=func.now() - timedelta(seconds=61))
+    await change(WebhookInbox, received_at=func.now() - timedelta(minutes=9))
+    assert await connected() is True  # time to find the way back from IndiaMART
+    await change(WebhookInbox, received_at=func.now() - timedelta(minutes=11))
     assert await connected() is False
     seller.cookies.clear()
     assert (await seller.get("/onboarding/im/status")).status_code == 401

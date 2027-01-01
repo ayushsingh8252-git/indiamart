@@ -30,6 +30,20 @@ Never use `log` on a server: anyone who can read the log could log in as a selle
 Changing `POSTGRES_PASSWORD` after the first start does not change the password of the existing database.
 Keep a safe copy of `FERNET_KEY`: without it, saved WhatsApp tokens cannot be read.
 
+## Pictures in the IndiaMART guide
+
+The guide under "Connect IndiaMART" shows drawings until there are real screenshots. To replace them, save your own as `frontend/public/guide/im-2.png` up to `im-6.png` (`.jpg` and `.webp` work too), then run `docker compose up --build -d web`. Cover names, phone numbers and the OTP first: anyone can open these files.
+
+| File | What it should show |
+|---|---|
+| `im-2` | seller.indiamart.com after login, with Lead Manager |
+| `im-3` | the three dots opened, with Push API under Import/Export Leads |
+| `im-4` | the form with Other chosen, a name and an address |
+| `im-5` | the page that asks for the OTP |
+| `im-6` | the test window after "view sample webhook listener" |
+
+The "Do it for me" button appears once `SUPPORT_WHATSAPP` is set in `.env`.
+
 ## See the dashboard with sample data
 
 With `WHATSAPP_BACKEND=mock` (the local default):
