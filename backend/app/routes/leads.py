@@ -17,11 +17,12 @@ from app.services.invoices import money, suggest_invoice, was_recovered
 from app.services.lead_scoring import CATALOGUE_VIEW
 from app.services.outbound import cancel_followups, deliver, lock_lead
 from app.services.quotes import REPLACED, close_quotes, reopen_quote, was_answered, win_quote
-from app.services.today import CLOSED, UNTOUCHED
+from app.services.today import CLOSED, HANDLED, UNTOUCHED
 
 router = APIRouter()
 PAGE_SIZE = 25  # short enough to scroll through on a phone
 QUICK = timedelta(minutes=5)
+UNDO_WITHIN = timedelta(minutes=10)
 
 
 class LeadRow(BaseModel):
@@ -210,11 +211,12 @@ async def dashboard(seller: CurrentSeller, db: Db) -> dict:
     }
 
 
-def matches(text: str):
-    """What a seller types to find a buyer: a name, a place, a product or part of a number."""
+def matches(text: str, *more):
+    """What a seller types to find a buyer: a name, a place, a product or part of a number.
+    `more` are other columns to look in, such as the invoice number."""
     found = [
         column.icontains(text, autoescape=True)
-        for column in (Lead.buyer_name, Lead.buyer_city, Lead.product_asked)
+        for column in (Lead.buyer_name, Lead.buyer_city, Lead.product_asked, *more)
     ]
     # However it is written: +91 98250 12345, 098250-12345 or only the last digits
     digits = re.sub(r"\D", "", text)
@@ -334,6 +336,38 @@ async def contacted(data: ContactedIn, lead: OwnLead, db: Db) -> None:
     if lead.status in ("new", "scored"):
         lead.status = "first_sent"
     log(db, lead, "seller_contacted", via=data.via)
+    await db.commit()
+
+
+@router.post("/leads/{lead_id}/not-done", status_code=204)
+async def not_done(lead: OwnLead, db: Db) -> None:
+    """Undo for the Done button. Calls and WhatsApp messages did happen, so those stay."""
+    done = await db.scalar(
+        select(Event)
+        .where(
+            Event.lead_id == lead.id,
+            Event.type == "seller_contacted",
+            Event.payload["via"].astext == "other",
+            Event.created_at > func.now() - UNDO_WITHIN,
+        )
+        .order_by(Event.id.desc())
+        .limit(1)
+    )
+    if done is None:
+        raise HTTPException(409, "nothing_to_undo")
+    # Stays in the log under another name, so nothing counts it as contact any more
+    done.type = "seller_contact_undone"
+    if lead.first_contacted_at == done.created_at:  # both are the time of that tap
+        messages = select(Message.sent_at.label("at")).where(
+            Message.lead_id == lead.id, Message.direction == "out"
+        )
+        others = select(Event.created_at.label("at")).where(
+            Event.lead_id == lead.id, Event.type.in_(HANDLED), Event.id != done.id
+        )
+        since = messages.union_all(others).subquery()
+        lead.first_contacted_at = await db.scalar(select(func.min(since.c.at)))
+        if lead.first_contacted_at is None and lead.status == "first_sent":
+            lead.status = "new" if lead.score is None else "scored"
     await db.commit()
 
 

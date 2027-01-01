@@ -11,6 +11,7 @@ import { Card } from "@/components/page";
 import { Pager, readPage } from "@/components/pager";
 import { Pill } from "@/components/pill";
 import { Avatar, Row, RowButtons, RowTitle } from "@/components/row";
+import { Found, readSearch, Search } from "@/components/search";
 import { buttonVariants } from "@/components/ui/button";
 import { getInvoices, getNumbers, getSuggested, type InvoiceRow } from "@/lib/api";
 import { dateTime, dayOnly } from "@/lib/dates";
@@ -79,23 +80,26 @@ async function InvoiceCard({ invoice }: { invoice: InvoiceRow }) {
 export default async function PaymentsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ show?: string; page?: string }>;
+  searchParams: Promise<{ show?: string; page?: string; q?: string }>;
 }) {
   const search = await searchParams;
-  const show = INVOICE_FILTERS.find((f) => f === search.show) ?? "all";
+  const q = readSearch(search.q);
+  // A search looks through all of them, whatever was chosen before
+  const show = (!q && INVOICE_FILTERS.find((f) => f === search.show)) || "all";
   const page = readPage(search.page);
   const [t, { invoices, total, pages }, suggested, numbers] = await Promise.all([
     getTranslator(),
-    getInvoices(show, page),
+    getInvoices(show, page, q),
     getSuggested(),
     getNumbers(),
   ]);
-  const none = show === "all" && total === 0;
+  const none = !q && show === "all" && total === 0;
   return (
     <>
       <h1 className="text-2xl font-bold">{t("nav.payments")}</h1>
-      {!none && <MoneyStrip money={numbers.money} />}
-      {show === "all" &&
+      {!none && !q && <MoneyStrip money={numbers.money} />}
+      {!q &&
+        show === "all" &&
         page === 1 &&
         suggested.map(({ quote_id, lead, invoice }) =>
           invoice.amount ? (
@@ -107,15 +111,20 @@ export default async function PaymentsPage({
             />
           ) : null,
         )}
-      {!none && (
-        <Filters
-          current={show}
-          choices={INVOICE_FILTERS.map((value) => ({
-            value,
-            label: t(`payments.show.${value}`),
-            href: value === "all" ? "/payments" : `/payments?show=${value}`,
-          }))}
-        />
+      {!none && <Search page="/payments" hint="payments.search" value={q} />}
+      {q ? (
+        <Found total={total} page="/payments" all="payments.all" />
+      ) : (
+        !none && (
+          <Filters
+            current={show}
+            choices={INVOICE_FILTERS.map((value) => ({
+              value,
+              label: t(`payments.show.${value}`),
+              href: value === "all" ? "/payments" : `/payments?show=${value}`,
+            }))}
+          />
+        )
       )}
       {invoices.length > 0 ? (
         <ul className="flex flex-col gap-3">
@@ -123,7 +132,7 @@ export default async function PaymentsPage({
             <InvoiceCard key={invoice.id} invoice={invoice} />
           ))}
         </ul>
-      ) : (
+      ) : q && total === 0 ? null : (
         <Card>
           <IndianRupee aria-hidden strokeWidth={1.25} className="mx-auto size-16 text-primary" />
           <h2 className="text-center text-lg font-bold">
@@ -139,8 +148,14 @@ export default async function PaymentsPage({
           )}
         </Card>
       )}
-      <Pager page={page} pages={pages} link={(to) => `/payments?show=${show}&page=${to}`} />
-      {!none && (
+      <Pager
+        page={page}
+        pages={pages}
+        link={(to) =>
+          `/payments?${new URLSearchParams({ ...(q ? { q } : { show }), page: String(to) })}`
+        }
+      />
+      {!none && !q && (
         <p>
           {t("payments.other")}{" "}
           <Link

@@ -80,6 +80,60 @@ async def test_every_answer_is_a_task_until_it_is_done(lead):
     assert await kinds(lead) == []
 
 
+async def test_undo_brings_the_answer_back(lead):
+    await reply(lead, "Is delivery included?")
+    before = await only_lead()
+    await act(lead, "contacted", {"via": "other"})
+    assert await kinds(lead) == []
+    await act(lead, "not-done")
+    [task] = (await page(lead))["tasks"]
+    assert (task["kind"], task["said"]) == ("reply", "Is delivery included?")
+    after = await only_lead()
+    assert (after.status, after.first_contacted_at) == (before.status, before.first_contacted_at)
+    await act(lead, "not-done", status=409)  # a second tap
+    await act(lead, "contacted", {"via": "other"})
+    assert await kinds(lead) == []
+
+
+@pytest.mark.parametrize("score, status", [(60, "scored"), (None, "new")])
+async def test_undo_makes_a_new_lead_untouched_again(connected, score, status):
+    await add_leads({"score": score, "status": status})
+    assert await kinds(connected) == ["new_lead"]
+    await act(connected, "contacted", {"via": "other"})
+    assert (await connected.get("/dashboard")).json()["untouched"] == 0
+    await act(connected, "not-done")
+    assert await kinds(connected) == ["new_lead"]
+    assert (await connected.get("/dashboard")).json()["untouched"] == 1
+    assert (await only_lead()).status == status
+    assert [e.type for e in await rows(Event)][-1] == "seller_contact_undone"
+
+
+async def test_undo_is_only_for_done(connected):
+    await add_leads({})
+    await act(connected, "not-done", status=409)
+    await act(connected, "contacted", {"via": "call"})
+    await act(connected, "not-done", status=409)  # the call did happen
+    assert await kinds(connected) == []
+
+
+async def test_undo_keeps_a_call_made_after_done(connected):
+    await add_leads({})
+    await act(connected, "contacted", {"via": "other"})
+    done = (await only_lead()).first_contacted_at
+    await act(connected, "contacted", {"via": "call"})
+    await act(connected, "not-done")
+    assert await kinds(connected) == []
+    after = await only_lead()
+    assert after.status == "first_sent" and after.first_contacted_at > done
+
+
+async def test_undo_only_shortly_after(connected):
+    await add_leads({})
+    await act(connected, "contacted", {"via": "other"})
+    await change(Event, created_at=datetime.now(UTC) - timedelta(minutes=11))
+    await act(connected, "not-done", status=409)
+
+
 async def test_a_quote_or_closing_the_lead_also_counts_as_done(lead):
     await reply(lead)
     await quote_for_lead(lead)

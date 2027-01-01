@@ -1,11 +1,11 @@
-import { CircleCheck, Inbox, SearchX } from "lucide-react";
+import { CircleCheck, Inbox } from "lucide-react";
 import Link from "next/link";
 
 import { Filters } from "@/components/filters";
 import { LeadList } from "@/components/lead-list";
 import { Card } from "@/components/page";
 import { Pager, readPage } from "@/components/pager";
-import { Search } from "@/components/search";
+import { Found, readSearch, Search } from "@/components/search";
 import { buttonVariants } from "@/components/ui/button";
 import { getLeads, getNumbers } from "@/lib/api";
 import { getTranslator, titled, type MessageKey } from "@/lib/i18n";
@@ -15,20 +15,13 @@ export const generateMetadata = titled("nav.leads");
 
 type Params = { filter?: string; sort?: string; page?: string; q?: string };
 
-async function Empty({
-  show,
-  anyLeads,
-}: {
-  show: "search" | "untouched" | "all";
-  anyLeads: boolean;
-}) {
+async function Empty({ show, anyLeads }: { show: "untouched" | "all"; anyLeads: boolean }) {
   const t = await getTranslator();
-  const Icon = !anyLeads ? Inbox : { search: SearchX, untouched: CircleCheck, all: Inbox }[show];
+  const Icon = anyLeads && show === "untouched" ? CircleCheck : Inbox;
   const [title, body] = (
     !anyLeads
       ? ["dashboard.empty.title", "dashboard.empty.body"]
       : {
-          search: ["leads.search.none", "leads.search.none.body"],
           untouched: ["untouched.none.title", "untouched.none.body"],
           all: ["leads.none.title", null],
         }[show]
@@ -54,9 +47,7 @@ async function Empty({
 
 export default async function LeadsPage({ searchParams }: { searchParams: Promise<Params> }) {
   const search = await searchParams;
-  const q = String(search.q ?? "")
-    .trim()
-    .slice(0, 100);
+  const q = readSearch(search.q);
   // One choice instead of a filter and an order: a search looks through everything
   const show = q
     ? "search"
@@ -92,13 +83,9 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
       {numbers.total > 0 && (
         <div className="flex flex-col gap-3 lg:flex-row-reverse lg:items-center lg:justify-between">
           <div className="lg:w-96">
-            <Search value={q} />
+            <Search page="/leads" hint="leads.search" value={q} />
           </div>
-          {q ? (
-            <p role="status" className="font-medium">
-              {t("leads.found").replace("{count}", String(total))}
-            </p>
-          ) : (
+          {!q && (
             <Filters
               current={show}
               choices={[
@@ -115,11 +102,12 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
           )}
         </div>
       )}
+      {q && numbers.total > 0 && <Found total={total} page="/leads" all="leads.all" />}
       {leads.length > 0 ? (
         <LeadList leads={leads} />
-      ) : (
+      ) : q && total === 0 && numbers.total > 0 ? null : (
         <Empty
-          show={show === "search" || (show === "untouched" && page === 1) ? show : "all"}
+          show={show === "untouched" && page === 1 ? show : "all"}
           anyLeads={numbers.total > 0}
         />
       )}

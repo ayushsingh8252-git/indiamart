@@ -19,6 +19,7 @@ from app.routes.leads import (
     LeadBrief,
     QuoteOut,
     followups_of,
+    matches,
     near,
     thread_of,
     win_lead,
@@ -236,6 +237,7 @@ async def list_quotes(
     db: Db,
     show: Literal["all", "waiting", "answered", "won", "lost"] = "all",
     lead_id: UUID | None = None,
+    q: Annotated[str, Query(max_length=100)] = "",
     page: Annotated[int, Query(ge=1, le=10_000)] = 1,
 ) -> dict:
     where = [Quote.seller_id == seller.id, Quote.lost_reason.is_distinct_from(REPLACED)]
@@ -243,6 +245,8 @@ async def list_quotes(
         where.append(Quote.status.in_(FILTERS[show]))
     if lead_id:
         where.append(Quote.lead_id == lead_id)
+    if q.strip():
+        where.append(matches(q.strip(), Quote.quote_number))
     planned = and_(Followup.quote_id == Quote.id, Followup.status == "scheduled")
     left = select(func.count()).select_from(Followup).where(planned).scalar_subquery()
     soonest = select(func.min(Followup.due_at)).where(planned).scalar_subquery()
@@ -264,7 +268,7 @@ async def list_quotes(
         )
         for quote, lead, count, due in found
     ]
-    total = await db.scalar(select(func.count()).select_from(Quote).where(*where))
+    total = await db.scalar(select(func.count()).select_from(Quote).join(Lead).where(*where))
     return {"quotes": rows, "total": total, "pages": max(1, -(-total // PAGE_SIZE))}
 
 

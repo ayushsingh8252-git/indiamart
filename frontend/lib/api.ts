@@ -238,12 +238,12 @@ export const getToday = (everything: boolean) =>
 export const getLeads = (query: URLSearchParams) =>
   get<{ leads: Lead[]; total: number; pages: number }>(`/leads?${query}`);
 
-export const getQuotes = (show: QuoteFilter, page: number) =>
-  get<{ quotes: QuoteRow[]; total: number; pages: number }>(`/quotes?show=${show}&page=${page}`);
+export const getQuotes = (show: QuoteFilter, page: number, q: string) =>
+  get<{ quotes: QuoteRow[]; total: number; pages: number }>(`/quotes?show=${show}&page=${page}&q=${encodeURIComponent(q)}`);
 
-export const getInvoices = (show: InvoiceFilter, page: number) =>
+export const getInvoices = (show: InvoiceFilter, page: number, q: string) =>
   get<{ invoices: InvoiceRow[]; total: number; pages: number }>(
-    `/invoices?show=${show}&page=${page}`,
+    `/invoices?show=${show}&page=${page}&q=${encodeURIComponent(q)}`,
   );
 
 export const getCalls = (show: CallFilter, page: number) =>

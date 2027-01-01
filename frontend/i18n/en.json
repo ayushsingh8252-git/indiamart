@@ -634,7 +634,6 @@
   "toast.deleted": "Deleted.",
   "toast.undone": "Changed back.",
   "toast.undo": "Undo",
-  "toast.open": "Open lead",
   "toast.close": "Close message",
   "field.password.show": "Show password",
   "field.password.hide": "Hide password",
@@ -642,7 +641,7 @@
   "leads.search": "Name, number or product",
   "leads.search.button": "Search",
   "leads.search.clear": "Clear search",
-  "leads.search.none": "No buyer found",
+  "leads.search.none": "Nothing found",
   "leads.search.none.body": "Try only part of the name, or the last 4 digits of the number.",
   "leads.found": "Found: {count}",
   "nav.skip": "Skip to the page",
@@ -651,5 +650,10 @@
   "landing.start.wa": "Connect your WhatsApp number.",
   "landing.start.catalogue": "Write what you sell, with prices.",
   "lead.thread.earlier": "Earlier messages: {count}",
-  "landing.login": "Log in"
+  "landing.login": "Log in",
+  "quotes.search": "Name, mobile or quote no.",
+  "payments.search": "Name, mobile or invoice no.",
+  "quotes.all": "All quotes",
+  "payments.all": "All payments",
+  "error.nothing_to_undo": "This can no longer be undone."
 }

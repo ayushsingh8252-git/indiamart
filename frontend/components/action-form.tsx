@@ -52,7 +52,7 @@ export function ActionForm({ action, submit, variant, disabled, done, children }
       )}
       <Button variant={variant} disabled={pending || disabled} className="w-full px-2">
         {pending && <LoaderCircle aria-hidden className="size-5 animate-spin" />}
-        {t(pending ? "form.wait" : submit)}
+        {pending ? <span className="whitespace-nowrap">{t("form.wait")}</span> : t(submit)}
       </Button>
     </form>
   );

@@ -634,7 +634,6 @@
   "toast.deleted": "हटा दिया गया।",
   "toast.undone": "पहले जैसा कर दिया गया।",
   "toast.undo": "वापस लें",
-  "toast.open": "लीड खोलें",
   "toast.close": "मैसेज बंद करें",
   "field.password.show": "पासवर्ड दिखाएं",
   "field.password.hide": "पासवर्ड छिपाएं",
@@ -642,7 +641,7 @@
   "leads.search": "नाम, नंबर या प्रोडक्ट",
   "leads.search.button": "खोजें",
   "leads.search.clear": "खोज हटाएं",
-  "leads.search.none": "कोई ग्राहक नहीं मिला",
+  "leads.search.none": "कुछ नहीं मिला",
   "leads.search.none.body": "नाम का सिर्फ़ एक हिस्सा या नंबर के आखिरी 4 अंक लिखकर देखें।",
   "leads.found": "मिले: {count}",
   "nav.skip": "सीधे पेज पर जाएं",
@@ -651,5 +650,10 @@
   "landing.start.wa": "अपना WhatsApp नंबर जोड़ें।",
   "landing.start.catalogue": "लिखें कि आप क्या बेचते हैं और दाम क्या हैं।",
   "lead.thread.earlier": "पुराने मैसेज: {count}",
-  "landing.login": "लॉग इन"
+  "landing.login": "लॉग इन",
+  "quotes.search": "नाम, मोबाइल या कोटेशन नं.",
+  "payments.search": "नाम, मोबाइल या बिल नं.",
+  "quotes.all": "सभी कोटेशन",
+  "payments.all": "सभी पेमेंट",
+  "error.nothing_to_undo": "अब इसे वापस नहीं लिया जा सकता।"
 }

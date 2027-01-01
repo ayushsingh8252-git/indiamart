@@ -205,6 +205,7 @@ async def test_bad_queries(seller, query):
 
 ACTIONS = [
     ("contacted", {"via": "call"}),
+    ("not-done", None),
     ("pause", {"paused": True}),
     ("won", None),
     ("lost", {"reason": "price"}),

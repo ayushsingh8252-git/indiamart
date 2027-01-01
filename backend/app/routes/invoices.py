@@ -17,6 +17,7 @@ from app.routes.leads import (
     OwnLead,
     followups_of,
     invoice_out,
+    matches,
     near,
     thread_of,
 )
@@ -166,6 +167,7 @@ async def list_invoices(
     seller: CurrentSeller,
     db: Db,
     show: Literal["all", "unpaid", "late", "paid", "disputed"] = "all",
+    q: Annotated[str, Query(max_length=100)] = "",
     page: Annotated[int, Query(ge=1, le=10_000)] = 1,
 ) -> dict:
     """The most overdue first; paid ones at the end."""
@@ -174,6 +176,8 @@ async def list_invoices(
         where += [Invoice.status != "paid", Invoice.due_date < guards.now_in_india().date()]
     elif show != "all":
         where.append(Invoice.status == show)
+    if q.strip():
+        where.append(matches(q.strip(), Invoice.invoice_number))
     soonest = (
         select(func.min(Followup.due_at))
         .where(and_(Followup.invoice_id == Invoice.id, Followup.status == "scheduled"))
@@ -202,7 +206,7 @@ async def list_invoices(
         )
         for invoice, lead, recovered, due in found
     ]
-    total = await db.scalar(select(func.count()).select_from(Invoice).where(*where))
+    total = await db.scalar(select(func.count()).select_from(Invoice).join(Lead).where(*where))
     return {"invoices": rows, "total": total, "pages": max(1, -(-total // PAGE_SIZE))}
 
 

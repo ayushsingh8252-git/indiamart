@@ -77,6 +77,24 @@ async def test_quote_list_and_filters(quoted):
     assert (await quoted.get("/quotes?show=nonsense")).status_code == 422
 
 
+@pytest.mark.parametrize(
+    "text, found",
+    [("prabhat", 1), ("QT-17", 1), ("17", 1), ("99999", 1), ("qt-18", 0), ("%", 0), (" ", 1)],
+)
+async def test_finding_a_quote_or_an_invoice(connected, ctx, text, found):
+    await receive_lead(connected, ctx)
+    await quote_for_lead(connected, quote_number="QT-17")
+    await add(connected, invoice_number="QT-17")
+    for path, name in (("/quotes", "quotes"), ("/invoices", "invoices")):
+        r = await connected.get(path, params={"q": text})
+        assert (len(r.json()[name]), r.json()["total"]) == (found, found), (path, text)
+        assert (await connected.get(path, params={"q": "x" * 101})).status_code == 422
+    other = SIGNUP | {"email": "other@example.com", "phone": "9825012346"}
+    assert (await connected.post("/auth/signup", json=other)).status_code == 204
+    for path in ("/quotes", "/invoices"):
+        assert (await connected.get(path, params={"q": text})).json()["total"] == 0
+
+
 async def test_replaced_quotes_are_not_listed(quoted):
     await quote_for_lead(quoted, quote_number="18")
     assert [q["quote_number"] for q in (await get(quoted, "/quotes"))["quotes"]] == ["18"]

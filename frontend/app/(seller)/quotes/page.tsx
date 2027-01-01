@@ -9,6 +9,7 @@ import { Card } from "@/components/page";
 import { Pager, readPage } from "@/components/pager";
 import { Pill } from "@/components/pill";
 import { Avatar, Row, RowButtons, RowTitle } from "@/components/row";
+import { Found, readSearch, Search } from "@/components/search";
 import { buttonVariants } from "@/components/ui/button";
 import { getQuotes, type QuoteRow } from "@/lib/api";
 import { dateTime, timeAgo } from "@/lib/dates";
@@ -69,14 +70,20 @@ async function QuoteCard({ quote }: { quote: QuoteRow }) {
 export default async function QuotesPage({
   searchParams,
 }: {
-  searchParams: Promise<{ show?: string; page?: string }>;
+  searchParams: Promise<{ show?: string; page?: string; q?: string }>;
 }) {
   const search = await searchParams;
-  const show = QUOTE_FILTERS.find((f) => f === search.show) ?? "all";
+  const q = readSearch(search.q);
+  // A search looks through all of them, whatever was chosen before
+  const show = (!q && QUOTE_FILTERS.find((f) => f === search.show)) || "all";
   const page = readPage(search.page);
-  const [t, { quotes, total, pages }] = await Promise.all([getTranslator(), getQuotes(show, page)]);
-  const link = (to: number) => `/quotes?show=${show}&page=${to}`;
-  const none = show === "all" && total === 0;
+  const [t, { quotes, total, pages }] = await Promise.all([
+    getTranslator(),
+    getQuotes(show, page, q),
+  ]);
+  const link = (to: number) =>
+    `/quotes?${new URLSearchParams({ ...(q ? { q } : { show }), page: String(to) })}`;
+  const none = !q && show === "all" && total === 0;
   return (
     <>
       <div className="flex items-center justify-between gap-3">
@@ -88,15 +95,20 @@ export default async function QuotesPage({
           </Link>
         )}
       </div>
-      {!none && (
-        <Filters
-          current={show}
-          choices={QUOTE_FILTERS.map((value) => ({
-            value,
-            label: t(`quotes.show.${value}`),
-            href: value === "all" ? "/quotes" : `/quotes?show=${value}`,
-          }))}
-        />
+      {!none && <Search page="/quotes" hint="quotes.search" value={q} />}
+      {q ? (
+        <Found total={total} page="/quotes" all="quotes.all" />
+      ) : (
+        !none && (
+          <Filters
+            current={show}
+            choices={QUOTE_FILTERS.map((value) => ({
+              value,
+              label: t(`quotes.show.${value}`),
+              href: value === "all" ? "/quotes" : `/quotes?show=${value}`,
+            }))}
+          />
+        )
       )}
       {quotes.length > 0 ? (
         <ul className="flex flex-col gap-3">
@@ -104,7 +116,7 @@ export default async function QuotesPage({
             <QuoteCard key={quote.id} quote={quote} />
           ))}
         </ul>
-      ) : (
+      ) : q && total === 0 ? null : (
         <Card>
           <FileText aria-hidden strokeWidth={1.25} className="mx-auto size-16 text-primary" />
           <h2 className="text-center text-lg font-bold">

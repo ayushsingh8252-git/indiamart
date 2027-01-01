@@ -18,8 +18,7 @@ import {
 /** A short message at the bottom of the screen. */
 export type Toast = {
   text: MessageKey;
-  undo?: { kind: "lead" | "invoice"; id: string };
-  open?: string;
+  undo?: { kind: "lead" | "done" | "invoice"; id: string };
 };
 export type FormState = {
   error?: MessageKey;
@@ -69,6 +68,7 @@ const ERRORS: Record<string, MessageKey> = {
   calls_not_available: "error.calls_not_available",
   sure: "error.sure",
   busy: "error.busy",
+  nothing_to_undo: "error.nothing_to_undo",
 };
 
 type Result = { response: Response; error?: undefined } | { error: MessageKey };
@@ -215,6 +215,7 @@ const LEAD_ACTIONS: Record<string, { path: string; body?: unknown; says: Message
   won: { path: "won", says: "toast.won" },
   reopen: { path: "reopen", says: "toast.reopened" },
   done: { path: "contacted", body: { via: "other" }, says: "toast.done" },
+  undo_done: { path: "not-done", says: "toast.undone" },
 };
 
 async function changeLead(form: FormData, path: string, body?: unknown, timeout?: number) {
@@ -236,7 +237,7 @@ export async function updateLead(_: FormState, form: FormData): Promise<FormStat
     toast: {
       text: action.says,
       ...(name === "won" && { undo: { kind: "lead", id } }),
-      ...(name === "done" && { open: `/leads/${id}` }),
+      ...(name === "done" && { undo: { kind: "done", id } }),
     },
   };
 }

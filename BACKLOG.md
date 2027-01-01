@@ -22,7 +22,6 @@ Not being built now.
 - **Error reports from the web pages:** Sentry covers the API and the worker only.
 - **Deleted details in backups:** once there are backups, they must expire too, and the privacy policy must say when.
 - **Video guide:** not recorded yet. The "coming soon" boxes were removed, because they made the product look unfinished.
-- **Undo for "Done" on Today:** the message offers to open the lead instead. A real undo needs its own event.
-- **Search for quotes, payments and calls:** only leads can be searched so far.
+- **Search for AI calls:** leads, quotes and payments can be searched.
 - **AI calls in Gujarati and other languages:** the assistant speaks Hindi and English.
 - **National Do Not Disturb register:** calls respect our own list, but the register itself is not loaded. See `docs/dlt_setup.md`.

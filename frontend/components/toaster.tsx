@@ -1,13 +1,13 @@
 "use client";
 
 import { CircleCheck, TriangleAlert, X } from "lucide-react";
-import Link from "next/link";
 import { useEffect, useState, useSyncExternalStore, useTransition } from "react";
 
 import { changeInvoice, updateLead, type Toast } from "@/app/actions";
 import { useT } from "@/components/i18n-provider";
 
 const SHOWN_FOR = 8_000;
+const UNDO = { lead: "reopen", done: "undo_done", invoice: "unpaid" } as const;
 let current: (Toast & { key: number }) | null = null;
 const listeners = new Set<() => void>();
 
@@ -53,9 +53,9 @@ function Message({ toast }: { toast: Toast }) {
   function undo({ kind, id }: NonNullable<Toast["undo"]>) {
     const form = new FormData();
     form.set("id", id);
-    form.set("do", kind === "lead" ? "reopen" : "unpaid");
+    form.set("do", UNDO[kind]);
     start(async () => {
-      const result = await (kind === "lead" ? updateLead : changeInvoice)({}, form);
+      const result = await (kind === "invoice" ? changeInvoice : updateLead)({}, form);
       showToast({ text: result.error ?? "toast.undone" });
     });
   }
@@ -83,11 +83,6 @@ function Message({ toast }: { toast: Toast }) {
         >
           {t(pending ? "form.wait" : "toast.undo")}
         </button>
-      )}
-      {toast.open && (
-        <Link href={toast.open} onClick={() => showToast(null)} className={button}>
-          {t("toast.open")}
-        </Link>
       )}
       <button
         type="button"

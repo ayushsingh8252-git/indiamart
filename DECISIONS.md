@@ -36,9 +36,11 @@ Where the spec was unclear, outdated or in conflict, this is what we do instead.
 
 - **One choice on the Leads page:** best first, not contacted or newest. Before, a filter and an order could be combined, which was two things to understand.
 - **Search** looks at name, city, product and number, in any way the number is written. A search goes through all leads, not only the chosen list. What was typed stays out of the API log, because it is often a buyer's name or number.
+- **Quotes and payments** are searched in the same way, and also by quote or invoice number.
+- **Undo for "Done"** works for 10 minutes and puts back what the tap changed: the task, "not contacted" and the status. The entry in the log stays, renamed to `seller_contact_undone`, so nothing counts it as contact. Calls and WhatsApp messages cannot be undone, because they did happen.
 - **Closed leads come last** and no longer say "Call first".
 - **25 items per page**, not 50, in every list.
-- **A message after each tap** says what happened. Won, lost and paid can be undone from it. Undoing "won" or "lost" does not bring back cancelled reminders; undoing "paid" starts them again the next day.
+- **A message after each tap** says what happened. Done, won, lost and paid can be undone from it. Undoing "won" or "lost" does not bring back cancelled reminders; undoing "paid" starts them again the next day.
 - **₹ recovered** is at the top of Today, next to late payments. The tasks follow directly below.
 - **Video placeholders** (asked for in the spec) are gone until there is a video.
 - **States are round, buttons are square.** Before, both had a border and looked alike.
