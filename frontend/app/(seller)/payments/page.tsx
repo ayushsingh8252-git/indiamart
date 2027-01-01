@@ -6,14 +6,19 @@ import { ActionForm } from "@/components/action-form";
 import { CallLink } from "@/components/contact-links";
 import { Filters } from "@/components/filters";
 import { OneTapInvoice } from "@/components/one-tap-invoice";
+import { MoneyStrip } from "@/components/money-strip";
 import { Card } from "@/components/page";
 import { Pager, readPage } from "@/components/pager";
+import { Pill } from "@/components/pill";
+import { Avatar, Row, RowButtons, RowTitle } from "@/components/row";
 import { buttonVariants } from "@/components/ui/button";
-import { getInvoices, getSuggested, type InvoiceRow } from "@/lib/api";
+import { getInvoices, getNumbers, getSuggested, type InvoiceRow } from "@/lib/api";
 import { dateTime, dayOnly } from "@/lib/dates";
-import { getLang, getTranslator } from "@/lib/i18n";
+import { getLang, getTranslator, titled } from "@/lib/i18n";
 import { INVOICE_FILTERS } from "@/lib/options";
-import { cn, rupees } from "@/lib/utils";
+import { rupees } from "@/lib/utils";
+
+export const generateMetadata = titled("nav.payments");
 
 async function InvoiceCard({ invoice }: { invoice: InvoiceRow }) {
   const [t, lang] = await Promise.all([getTranslator(), getLang()]);
@@ -23,51 +28,51 @@ async function InvoiceCard({ invoice }: { invoice: InvoiceRow }) {
       ? t(late === 1 ? "payments.late.one" : "payments.late").replace("{days}", String(late))
       : t(`invoice.status.${status}`);
   return (
-    <li
-      data-invoice={invoice.invoice_number}
-      className="grid gap-3 rounded-lg border border-border bg-background p-4 shadow-sm lg:grid-cols-[minmax(0,1fr)_20rem] lg:items-center lg:gap-6"
-    >
-      <div className="flex min-w-0 flex-col gap-1">
-        <div className="flex items-center justify-between gap-3">
-          <Link
-            href={`/payments/${invoice.id}`}
-            className="flex min-h-11 min-w-0 items-center text-lg font-bold text-primary underline underline-offset-4"
-          >
-            <span className="min-w-0 break-words">{lead.buyer_name ?? t("lead.no_name")}</span>
-          </Link>
-          <span
-            className={cn(
-              "shrink-0 rounded-lg border-2 border-border px-2 font-medium",
-              status === "paid" && "border-success bg-success/10",
-              (late > 0 || status === "disputed") && "border-accent bg-accent/10",
-            )}
-          >
-            {label}
-          </span>
-        </div>
-        <p>
-          <strong className="text-xl">{rupees(invoice.amount)}</strong> · {t("invoice.name")}{" "}
-          {invoice.invoice_number}
-        </p>
-        <p className="text-muted-foreground">
-          {t("invoice.due")}: {dayOnly(invoice.due_date, lang)}
-        </p>
-        {invoice.next_reminder && (
-          <p className="text-muted-foreground">
-            {t("reminder.next")}: {dateTime(invoice.next_reminder, lang)}
+    <Row data-invoice={invoice.invoice_number}>
+      <div className="flex min-w-0 flex-1 gap-3">
+        <Avatar name={lead.buyer_name} />
+        <div className="flex min-w-0 flex-1 flex-col gap-1">
+          <div className="flex items-baseline justify-between gap-3">
+            <RowTitle href={`/payments/${invoice.id}`}>
+              {lead.buyer_name ?? t("lead.no_name")}
+            </RowTitle>
+            <strong className="shrink-0 text-lg">{rupees(invoice.amount)}</strong>
+          </div>
+          <p className="break-words text-muted-foreground">
+            {t("invoice.name")} {invoice.invoice_number}
           </p>
-        )}
+          <p className="text-muted-foreground">
+            {t("invoice.due")}: {dayOnly(invoice.due_date, lang)}
+          </p>
+          {invoice.next_reminder && (
+            <p className="text-muted-foreground">
+              {t("reminder.next")}: {dateTime(invoice.next_reminder, lang)}
+            </p>
+          )}
+          <div className="mt-0.5">
+            <Pill
+              tone={
+                status === "paid" ? "good" : late > 0 || status === "disputed" ? "warn" : "plain"
+              }
+            >
+              {label}
+            </Pill>
+          </div>
+        </div>
       </div>
-      {status !== "paid" && (
-        <div className="grid grid-cols-2 items-end gap-2">
+      {status !== "paid" ? (
+        <RowButtons>
           {lead.buyer_phone ? <CallLink id={lead.id} phone={lead.buyer_phone} /> : <span />}
           <ActionForm action={changeInvoice} submit="task.received" variant="secondary">
             <input type="hidden" name="id" value={invoice.id} />
             <input type="hidden" name="do" value="paid" />
           </ActionForm>
-        </div>
+        </RowButtons>
+      ) : (
+        // Keeps the amounts of all rows in one line
+        <span className="hidden w-80 shrink-0 lg:block" />
       )}
-    </li>
+    </Row>
   );
 }
 
@@ -79,15 +84,17 @@ export default async function PaymentsPage({
   const search = await searchParams;
   const show = INVOICE_FILTERS.find((f) => f === search.show) ?? "all";
   const page = readPage(search.page);
-  const [t, { invoices, total, pages }, suggested] = await Promise.all([
+  const [t, { invoices, total, pages }, suggested, numbers] = await Promise.all([
     getTranslator(),
     getInvoices(show, page),
     getSuggested(),
+    getNumbers(),
   ]);
   const none = show === "all" && total === 0;
   return (
     <>
       <h1 className="text-2xl font-bold">{t("nav.payments")}</h1>
+      {!none && <MoneyStrip money={numbers.money} />}
       {show === "all" &&
         page === 1 &&
         suggested.map(({ quote_id, lead, invoice }) =>

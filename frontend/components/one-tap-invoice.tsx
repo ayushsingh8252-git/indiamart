@@ -28,10 +28,12 @@ export async function OneTapInvoice({
         <strong className="text-xl">{rupees(invoice.amount ?? 0)}</strong> · {t("invoice.name")}{" "}
         {invoice.invoice_number} · {t("invoice.due")}: {dayOnly(invoice.due_date, lang)}
       </p>
-      <ActionForm action={changeQuote} submit="onetap.submit">
-        <input type="hidden" name="id" value={quoteId} />
-        <input type="hidden" name="do" value="invoice" />
-      </ActionForm>
+      <div className="sm:max-w-xs">
+        <ActionForm action={changeQuote} submit="onetap.submit">
+          <input type="hidden" name="id" value={quoteId} />
+          <input type="hidden" name="do" value="invoice" />
+        </ActionForm>
+      </div>
       <p className="text-muted-foreground">{t("onetap.hint")}</p>
     </section>
   );

@@ -2,17 +2,21 @@ import { CircleCheck, FlaskConical, PhoneOutgoing } from "lucide-react";
 import Link from "next/link";
 
 import { switchCalls } from "@/app/actions";
+import { Fold } from "@/components/fold";
 import { ActionForm } from "@/components/action-form";
 import { CallResult, TestCall } from "@/components/calls";
 import { CallLink } from "@/components/contact-links";
 import { Filters } from "@/components/filters";
 import { Card } from "@/components/page";
 import { Pager, readPage } from "@/components/pager";
+import { Avatar, Row, RowTitle } from "@/components/row";
 import { getCalls, type CallRow } from "@/lib/api";
 import { ANSWERS, answerText } from "@/lib/calls";
 import { dateTime } from "@/lib/dates";
-import { getLang, getTranslator } from "@/lib/i18n";
+import { getLang, getTranslator, titled } from "@/lib/i18n";
 import { CALL_FILTERS } from "@/lib/options";
+
+export const generateMetadata = titled("nav.calls");
 
 type State = Pick<
   Awaited<ReturnType<typeof getCalls>>,
@@ -42,14 +46,13 @@ async function Switch({ on, available, simulated, planned, next_call }: State) {
             .replace("{time}", dateTime(next_call, lang))}
         </p>
       )}
-      <details className="rounded-lg border border-border px-4 py-1">
-        <summary className="min-h-11 cursor-pointer py-2.5 font-medium">{t("calls.how")}</summary>
-        <ul className="mt-2 mb-4 flex list-disc flex-col gap-2 pl-5">
+      <Fold title={t("calls.how")}>
+        <ul className="flex list-disc flex-col gap-2 pl-5">
           {(["when", "once", "ai", "price"] as const).map((point) => (
             <li key={point}>{t(`calls.how.${point}`)}</li>
           ))}
         </ul>
-      </details>
+      </Fold>
       {available ? (
         <ActionForm
           action={switchCalls}
@@ -74,26 +77,25 @@ async function CallItem({ call }: { call: CallRow }) {
     return value ? [answerText(t, name, value)] : [];
   });
   return (
-    <li
-      data-call={call.outcome ?? call.status}
-      className="grid gap-3 rounded-lg border border-border bg-background p-4 shadow-sm lg:grid-cols-[minmax(0,1fr)_12rem] lg:items-center lg:gap-6"
-    >
-      <div className="flex min-w-0 flex-col items-start gap-1">
-        <Link
-          href={`/calls/${call.id}`}
-          className="flex min-h-11 max-w-full items-center text-lg font-bold text-primary underline underline-offset-4"
-        >
-          <span className="min-w-0 break-words">{lead.buyer_name ?? t("lead.no_name")}</span>
-        </Link>
-        <CallResult call={call} />
-        <p className="break-words">{[lead.product_asked, ...known].filter(Boolean).join(" · ")}</p>
-        <p className="text-muted-foreground">{dateTime(call.started_at, lang)}</p>
-        {call.simulated && <TestCall />}
+    <Row data-call={call.outcome ?? call.status}>
+      <div className="flex min-w-0 flex-1 flex-col gap-2">
+        <div className="flex items-center gap-3">
+          <Avatar name={lead.buyer_name} />
+          <RowTitle href={`/calls/${call.id}`}>{lead.buyer_name ?? t("lead.no_name")}</RowTitle>
+        </div>
+        <div className="flex min-w-0 flex-col items-start gap-1 lg:pl-14">
+          <p className="break-words">
+            {[lead.product_asked, ...known].filter(Boolean).join(" · ")}
+          </p>
+          <p className="text-muted-foreground">{dateTime(call.started_at, lang)}</p>
+          <CallResult call={call} />
+          {call.simulated && <TestCall />}
+        </div>
       </div>
       {lead.buyer_phone && call.outcome !== "no_calls" && call.outcome !== "not_interested" && (
-        <CallLink id={lead.id} phone={lead.buyer_phone} />
+        <CallLink id={lead.id} phone={lead.buyer_phone} className="relative lg:w-40" />
       )}
-    </li>
+    </Row>
   );
 }
 
@@ -137,9 +139,7 @@ export default async function CallsPage({
           <h2 className="text-center text-lg font-bold">
             {t(none ? "calls.none.title" : "leads.none.title")}
           </h2>
-          {none && (
-            <p className="text-center text-muted-foreground">{t(`calls.none.${hint}`)}</p>
-          )}
+          {none && <p className="text-center text-muted-foreground">{t(`calls.none.${hint}`)}</p>}
         </Card>
       )}
       <Pager page={page} pages={pages} link={(to) => `/calls?show=${show}&page=${to}`} />

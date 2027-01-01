@@ -1,24 +1,27 @@
-import { ArrowLeft, CircleCheck } from "lucide-react";
+import { CircleCheck } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
 
 import { deleteBuyer, sendNow, updateLead } from "@/app/actions";
 import { ActionForm } from "@/components/action-form";
+import { BackLink } from "@/components/back-link";
 import { CallCard } from "@/components/calls";
 import { Confirm } from "@/components/confirm";
 import { CallLink, WhatsAppLink } from "@/components/contact-links";
 import { Invoices } from "@/components/invoices";
 import { Quotes } from "@/components/quotes";
 import { ScoreBadge, StatusLabel } from "@/components/lead-badges";
+import { BuyerTitle } from "@/components/buyer-title";
 import { Card } from "@/components/page";
+import { Fold } from "@/components/fold";
 import { LoseForm } from "@/components/lose-form";
 import { OneTapInvoice } from "@/components/one-tap-invoice";
 import { Reminders, Thread, withoutReplaced } from "@/components/story";
 import { getLead, type LeadDetail } from "@/lib/api";
 import { dateTime } from "@/lib/dates";
 import { getLang, getTranslator, type MessageKey } from "@/lib/i18n";
-import { rupees } from "@/lib/utils";
+import { phoneText, rupees } from "@/lib/utils";
 
 async function Actions({ lead }: { lead: LeadDetail }) {
   const t = await getTranslator();
@@ -30,16 +33,15 @@ async function Actions({ lead }: { lead: LeadDetail }) {
     </ActionForm>
   );
   const remove = (
-    <details className="rounded-lg border border-border px-4 py-1">
-      <summary className="min-h-11 cursor-pointer py-2.5 font-medium">{t("buyer.delete")}</summary>
-      <div className="mt-2 mb-4 flex flex-col gap-4">
+    <Fold title={t("buyer.delete")}>
+      <div className="flex flex-col gap-4">
         <p>{t("buyer.delete.body")}</p>
         <ActionForm action={deleteBuyer} submit="buyer.delete.button" variant="danger">
           {id}
           <Confirm>{t("buyer.delete.sure")}</Confirm>
         </ActionForm>
       </div>
-    </details>
+    </Fold>
   );
   if (["won", "lost", "spam"].includes(lead.status)) {
     return (
@@ -53,9 +55,9 @@ async function Actions({ lead }: { lead: LeadDetail }) {
   return (
     <>
       {lead.automation_paused && <p>{t("lead.paused")}</p>}
-      <details className="rounded-lg border border-border px-4 py-1">
-        <summary className="min-h-11 cursor-pointer py-2.5 font-medium">{t("lead.more")}</summary>
-        <div className="mt-2 mb-4 flex flex-col gap-4">
+      {simple("won", "lead.won", "secondary")}
+      <Fold title={t("lead.more")}>
+        <div className="flex flex-col gap-4">
           {/* Stays visible after a click, to show whether it was sent */}
           {!lead.automation_paused && !lead.first_reply_at && (
             <ActionForm action={sendNow} submit="lead.send" disabled={!lead.can_send}>
@@ -63,19 +65,17 @@ async function Actions({ lead }: { lead: LeadDetail }) {
               {!lead.can_send && <p>{t("error.nothing_to_send")}</p>}
             </ActionForm>
           )}
-          {simple("won", "lead.won", "secondary")}
           {lead.automation_paused
             ? simple("resume", "lead.resume", "secondary")
             : simple("pause", "lead.pause", "secondary")}
-          <details className="rounded-lg border border-border px-4 py-1">
-            <summary className="min-h-11 cursor-pointer py-2.5 font-medium">{t("lead.lost")}</summary>
-            <div className="mt-2 mb-4">
+          <Fold title={t("lead.lost")}>
+            <div>
               <LoseForm leadId={lead.id} />
             </div>
-          </details>
+          </Fold>
           {remove}
         </div>
-      </details>
+      </Fold>
     </>
   );
 }
@@ -102,20 +102,12 @@ export default async function LeadPage({ params }: { params: Promise<{ id: strin
 
   return (
     <>
-      <Link
-        href="/leads"
-        className="inline-flex min-h-11 items-center gap-2 self-start font-medium text-primary underline"
-      >
-        <ArrowLeft aria-hidden className="size-5" />
-        {t("lead.back")}
-      </Link>
-      <div className="flex flex-wrap items-center gap-3">
-        <h1 className="min-w-0 text-2xl font-bold break-words">
-          {lead.buyer_name ?? t("lead.no_name")}
-        </h1>
+      <BackLink href="/leads">{t("lead.back")}</BackLink>
+      <BuyerTitle buyer={lead}>
         <StatusLabel status={lead.status} />
+        <ScoreBadge lead={lead} />
         {lead.is_repeat && <span className="text-muted-foreground">{t("lead.repeat")}</span>}
-      </div>
+      </BuyerTitle>
       {recovered.map((invoice) => (
         <p
           key={invoice.id}
@@ -129,29 +121,38 @@ export default async function LeadPage({ params }: { params: Promise<{ id: strin
           </span>
         </p>
       ))}
-      <Card>
-        <h2 className="text-lg font-bold">{t("lead.requirement")}</h2>
-        <p className="break-words whitespace-pre-wrap">
-          {lead.requirement_text || t("lead.no_requirement")}
-        </p>
-        <div className="flex flex-wrap items-center gap-3">
-          <ScoreBadge lead={lead} />
-          <span className="min-w-0 break-words text-muted-foreground">{lead.score_reason}</span>
-        </div>
-      </Card>
-      <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
-        <div className="flex min-w-0 flex-col gap-4">
-          <Card>
-            <h2 className="text-lg font-bold">{t("lead.details")}</h2>
-            <dl className="grid gap-3 sm:grid-cols-2">
-              {lead.product_asked && (
-                <Detail label={t("lead.product")}>{lead.product_asked}</Detail>
-              )}
+      {/* On a phone one column, in the order that matters; on a computer the actions are beside it */}
+      <div className="flex flex-col gap-4 lg:grid lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)] lg:items-start">
+        <div className="contents min-w-0 flex-col gap-4 lg:flex">
+          <Card className="order-1">
+            <h2 className="text-lg font-bold">{t("lead.requirement")}</h2>
+            <p className="break-words whitespace-pre-wrap">
+              {lead.requirement_text || t("lead.no_requirement")}
+            </p>
+            <dl className="grid grid-cols-2 gap-3 border-t border-border pt-4">
               <Detail label={t("lead.quantity")}>
                 {lead.quantity_text ?? t("lead.no_quantity")}
               </Detail>
               {place && <Detail label={t("lead.place")}>{place}</Detail>}
-              {lead.buyer_phone && <Detail label={t("lead.phone")}>{lead.buyer_phone}</Detail>}
+            </dl>
+          </Card>
+          {lead.call && (
+            <div className="order-3">
+              <CallCard call={lead.call} />
+            </div>
+          )}
+          <Card className="order-5">
+            <h2 className="text-lg font-bold">{t("lead.thread")}</h2>
+            <Thread messages={lead.messages} />
+          </Card>
+          <Fold className="order-7" title={t("lead.reminders")}>
+            <Reminders followups={withoutReplaced(lead.followups)} />
+          </Fold>
+          <Fold className="order-8" title={t("lead.details")}>
+            <dl className="grid gap-3 sm:grid-cols-2">
+              {lead.buyer_phone && (
+                <Detail label={t("lead.phone")}>{phoneText(lead.buyer_phone)}</Detail>
+              )}
               {lead.buyer_email && <Detail label={t("lead.email")}>{lead.buyer_email}</Detail>}
               <Detail label={t("lead.received")}>{dateTime(lead.created_at, lang)}</Detail>
               <Detail label={t("lead.touched")}>
@@ -160,21 +161,10 @@ export default async function LeadPage({ params }: { params: Promise<{ id: strin
                   : t("lead.untouched")}
               </Detail>
             </dl>
-          </Card>
-          {lead.call && <CallCard call={lead.call} />}
-          <Card>
-            <h2 className="text-lg font-bold">{t("lead.thread")}</h2>
-            <Thread messages={lead.messages} />
-          </Card>
-          <Card>
-            <h2 className="text-lg font-bold">{t("lead.reminders")}</h2>
-            <Reminders followups={withoutReplaced(lead.followups)} />
-          </Card>
+          </Fold>
         </div>
-        {/* On a phone the actions come first */}
-        <div className="order-first flex min-w-0 flex-col gap-4 lg:order-none">
-          <Card>
-            <h2 className="text-lg font-bold">{t("lead.actions")}</h2>
+        <div className="contents min-w-0 flex-col gap-4 lg:flex">
+          <Card className="order-2">
             {lead.buyer_phone && (
               <div className="grid grid-cols-2 gap-2">
                 <CallLink id={lead.id} phone={lead.buyer_phone} />
@@ -185,11 +175,23 @@ export default async function LeadPage({ params }: { params: Promise<{ id: strin
           </Card>
           {/* Once the order is won, getting paid matters most */}
           {wonQuote && lead.suggested_invoice?.amount && (
-            <OneTapInvoice quoteId={wonQuote.id} invoice={lead.suggested_invoice} />
+            <div className="order-3">
+              <OneTapInvoice quoteId={wonQuote.id} invoice={lead.suggested_invoice} />
+            </div>
           )}
-          {lead.status === "won" && <Invoices lead={lead} />}
-          <Quotes lead={lead} />
-          {lead.status !== "won" && <Invoices lead={lead} />}
+          {lead.status === "won" && (
+            <div className="order-4">
+              <Invoices lead={lead} />
+            </div>
+          )}
+          <div className="order-6">
+            <Quotes lead={lead} />
+          </div>
+          {lead.status !== "won" && (
+            <div className="order-6">
+              <Invoices lead={lead} />
+            </div>
+          )}
         </div>
       </div>
     </>

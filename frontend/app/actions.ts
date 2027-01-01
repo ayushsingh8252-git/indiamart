@@ -6,9 +6,27 @@ import { redirect } from "next/navigation";
 
 import { api, clearSession, requireSeller, saveSession, UUID } from "@/lib/api";
 import { getLang, type MessageKey } from "@/lib/i18n";
-import { INVOICE_ACTIONS, LOST_REASONS, OUTCOMES, STEPS, type Step } from "@/lib/options";
+import {
+  INVOICE_ACTIONS,
+  LOST_REASONS,
+  OUTCOMES,
+  STEPS,
+  type InvoiceAction,
+  type Step,
+} from "@/lib/options";
 
-export type FormState = { error?: MessageKey; notice?: MessageKey; done?: boolean };
+/** A short message at the bottom of the screen. */
+export type Toast = {
+  text: MessageKey;
+  undo?: { kind: "lead" | "invoice"; id: string };
+  open?: string;
+};
+export type FormState = {
+  error?: MessageKey;
+  notice?: MessageKey;
+  done?: boolean;
+  toast?: Toast;
+};
 
 const ERRORS: Record<string, MessageKey> = {
   email_taken: "error.email_taken",
@@ -191,12 +209,12 @@ export async function deleteBuyer(_: FormState, form: FormData): Promise<FormSta
   redirect("/leads");
 }
 
-const LEAD_ACTIONS: Record<string, { path: string; body?: unknown }> = {
-  pause: { path: "pause", body: { paused: true } },
-  resume: { path: "pause", body: { paused: false } },
-  won: { path: "won" },
-  reopen: { path: "reopen" },
-  done: { path: "contacted", body: { via: "other" } },
+const LEAD_ACTIONS: Record<string, { path: string; body?: unknown; says: MessageKey }> = {
+  pause: { path: "pause", body: { paused: true }, says: "toast.paused" },
+  resume: { path: "pause", body: { paused: false }, says: "toast.resumed" },
+  won: { path: "won", says: "toast.won" },
+  reopen: { path: "reopen", says: "toast.reopened" },
+  done: { path: "contacted", body: { via: "other" }, says: "toast.done" },
 };
 
 async function changeLead(form: FormData, path: string, body?: unknown, timeout?: number) {
@@ -208,17 +226,27 @@ async function changeLead(form: FormData, path: string, body?: unknown, timeout?
 }
 
 export async function updateLead(_: FormState, form: FormData): Promise<FormState> {
-  const action = LEAD_ACTIONS[String(form.get("do"))];
+  const name = String(form.get("do"));
+  const id = String(form.get("id"));
+  const action = LEAD_ACTIONS[name];
   if (!action) return { error: "error.invalid" };
   const { error } = await changeLead(form, action.path, action.body);
-  return { error };
+  if (error) return { error };
+  return {
+    toast: {
+      text: action.says,
+      ...(name === "won" && { undo: { kind: "lead", id } }),
+      ...(name === "done" && { open: `/leads/${id}` }),
+    },
+  };
 }
 
 export async function loseLead(_: FormState, form: FormData): Promise<FormState> {
   const reason = LOST_REASONS.find((r) => r === form.get("reason"));
   if (!reason) return { error: "error.lost_reason" };
   const { error } = await changeLead(form, "lost", { reason });
-  return { error };
+  if (error) return { error };
+  return { toast: { text: "toast.lost", undo: { kind: "lead", id: String(form.get("id")) } } };
 }
 
 export async function sendNow(_: FormState, form: FormData): Promise<FormState> {
@@ -265,7 +293,7 @@ export async function changeQuote(_: FormState, form: FormData): Promise<FormSta
   revalidatePath("/", "layout");
   if (result.error !== undefined) return { error: result.error };
   if (action === "delete") redirect("/quotes");
-  return {};
+  return { toast: { text: action === "won" ? "toast.won" : "toast.reminders" } };
 }
 
 export async function setQuoteAmount(_: FormState, form: FormData): Promise<FormState> {
@@ -298,9 +326,18 @@ export async function addInvoice(_: FormState, form: FormData): Promise<FormStat
     payment_link: payment_link.trim() || null,
   });
   revalidatePath("/", "layout");
+  if (!error) return { toast: { text: "toast.reminders" } };
   // Its own text: the shared one speaks about a quote
   return { error: error === "error.lead_closed" ? "error.lead_closed.invoice" : error };
 }
+
+const INVOICE_SAYS: Record<InvoiceAction, MessageKey> = {
+  paid: "toast.paid",
+  unpaid: "toast.unpaid",
+  dispute: "toast.dispute",
+  restart: "toast.reminders",
+  delete: "toast.deleted",
+};
 
 export async function changeInvoice(_: FormState, form: FormData): Promise<FormState> {
   const id = String(form.get("id"));
@@ -310,7 +347,13 @@ export async function changeInvoice(_: FormState, form: FormData): Promise<FormS
   revalidatePath("/", "layout");
   // The page of a deleted invoice is gone
   if (!error && action === "delete" && form.get("alone")) redirect("/payments");
-  return { error };
+  if (error) return { error };
+  return {
+    toast: {
+      text: INVOICE_SAYS[action],
+      ...(action === "paid" && { undo: { kind: "invoice", id } }),
+    },
+  };
 }
 
 export async function switchCalls(_: FormState, form: FormData): Promise<FormState> {

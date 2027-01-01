@@ -20,6 +20,11 @@ export async function getMessages(): Promise<Messages> {
   return messages[await getLang()];
 }
 
+/** For `generateMetadata`: the name of the page in the browser tab. */
+export const titled = (key: MessageKey) => async () => ({
+  title: (await getMessages())[key],
+});
+
 export async function getTranslator() {
   const current = await getMessages();
   return (key: MessageKey) => current[key];

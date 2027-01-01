@@ -6,14 +6,28 @@ import { getLegal, getSeller, homeFor } from "@/lib/api";
 import { getTranslator } from "@/lib/i18n";
 
 const SECTIONS = [
-  "who", "seller", "buyer", "why", "helpers", "time", "delete", "stop", "rights", "safety",
-  "cookies", "changes",
+  "who",
+  "seller",
+  "buyer",
+  "why",
+  "helpers",
+  "time",
+  "delete",
+  "stop",
+  "rights",
+  "safety",
+  "cookies",
+  "changes",
 ] as const;
-const PLACES = { name: "privacy.place.name", address: "privacy.place.address", email: "privacy.place.email" } as const;
+const PLACES = {
+  name: "privacy.place.name",
+  address: "privacy.place.address",
+  email: "privacy.place.email",
+} as const;
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslator();
-  return { title: `${t("privacy.title")} - ${t("app.name")}` };
+  return { title: t("privacy.title") };
 }
 
 export default async function PrivacyPage() {
@@ -22,27 +36,25 @@ export default async function PrivacyPage() {
 
   /** Puts the business details into a text. Missing ones stand out, so they are not overlooked. */
   function fill(line: string) {
-    return line
-      .split(/(\{\w+\})/)
-      .map((part, i) => {
-        const name = /^\{(\w+)\}$/.exec(part)?.[1];
-        if (name === "days") return legal.days;
-        if (name !== "name" && name !== "address" && name !== "email") return part;
-        if (!legal[name]) {
-          return (
-            <mark key={i} className="rounded bg-accent/20 px-1">
-              [{t(PLACES[name])}]
-            </mark>
-          );
-        }
-        return name === "email" ? (
-          <a key={i} href={`mailto:${legal.email}`} className="text-primary underline">
-            {legal.email}
-          </a>
-        ) : (
-          legal[name]
+    return line.split(/(\{\w+\})/).map((part, i) => {
+      const name = /^\{(\w+)\}$/.exec(part)?.[1];
+      if (name === "days") return legal.days;
+      if (name !== "name" && name !== "address" && name !== "email") return part;
+      if (!legal[name]) {
+        return (
+          <mark key={i} className="rounded bg-accent/20 px-1">
+            [{t(PLACES[name])}]
+          </mark>
         );
-      });
+      }
+      return name === "email" ? (
+        <a key={i} href={`mailto:${legal.email}`} className="text-primary underline">
+          {legal.email}
+        </a>
+      ) : (
+        legal[name]
+      );
+    });
   }
 
   return (

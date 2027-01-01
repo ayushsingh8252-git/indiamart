@@ -2,17 +2,21 @@ import { CircleCheck, Inbox, MessageSquareReply, PhoneOutgoing, Timer } from "lu
 import Link from "next/link";
 import type { ReactNode } from "react";
 
+import { Fold } from "@/components/fold";
 import { Health } from "@/components/health";
+import { MoneyStrip } from "@/components/money-strip";
 import { Card } from "@/components/page";
 import { Tasks } from "@/components/tasks";
 import { buttonVariants } from "@/components/ui/button";
 import { getNumbers, getToday, type Numbers } from "@/lib/api";
-import { getTranslator } from "@/lib/i18n";
+import { getTranslator, titled } from "@/lib/i18n";
 import { rupees } from "@/lib/utils";
+
+export const generateMetadata = titled("nav.today");
 
 function Tile({ label, icon, children }: { label: string; icon?: ReactNode; children: ReactNode }) {
   return (
-    <div className="flex flex-col justify-between gap-2 rounded-lg border border-border bg-background p-4 shadow-sm">
+    <div className="flex flex-col justify-between gap-2 rounded-lg bg-surface p-4">
       <dt className="flex items-start gap-2 text-muted-foreground">
         {icon}
         {label}
@@ -54,10 +58,7 @@ async function NumberTiles({ numbers }: { numbers: Numbers }) {
       </dl>
       {calls.placed > 0 && (
         <dl className="grid">
-          <Tile
-            label={t("nav.calls")}
-            icon={<PhoneOutgoing aria-hidden className={icon} />}
-          >
+          <Tile label={t("nav.calls")} icon={<PhoneOutgoing aria-hidden className={icon} />}>
             <span className="block">
               {t("calls.month")
                 .replace("{placed}", String(calls.placed))
@@ -107,27 +108,6 @@ async function NumberTiles({ numbers }: { numbers: Numbers }) {
   );
 }
 
-async function Recovered({ money }: { money: Numbers["money"] }) {
-  const t = await getTranslator();
-  return (
-    <section className="rounded-lg border-2 border-success bg-background p-4 shadow-sm">
-      <h2 className="font-medium">{t("numbers.recovered")}</h2>
-      <p className="text-4xl font-bold text-success">{rupees(money.recovered)}</p>
-      <p className="text-muted-foreground">
-        {t(money.invoices ? "numbers.recovered.how" : "numbers.recovered.none")}
-      </p>
-      <Link
-        href="/payments"
-        className="inline-flex min-h-11 items-center font-medium text-primary underline"
-      >
-        {money.overdue > 0
-          ? t("numbers.late").replace("{amount}", rupees(money.overdue))
-          : t("nav.payments")}
-      </Link>
-    </section>
-  );
-}
-
 async function NoLeads({ connected }: { connected: boolean }) {
   const t = await getTranslator();
   return (
@@ -157,13 +137,18 @@ export default async function TodayPage({
     getNumbers(),
     getToday(everything),
   ]);
-  const title = <h1 className="text-2xl font-bold">{t("nav.today")}</h1>;
+  const title = (
+    <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+      <h1 className="text-2xl font-bold">{t("nav.today")}</h1>
+      {!problem && <Health problem={null} />}
+    </div>
+  );
 
   if (numbers.total === 0) {
     return (
       <>
         {title}
-        {problem !== "indiamart" && <Health problem={problem} />}
+        {problem && problem !== "indiamart" && <Health problem={problem} />}
         <NoLeads connected={problem !== "indiamart"} />
       </>
     );
@@ -171,10 +156,14 @@ export default async function TodayPage({
   return (
     <>
       {title}
-      <Health problem={problem} />
+      {problem && <Health problem={problem} />}
+      <MoneyStrip money={numbers.money} />
       {tasks.length > 0 ? (
-        <section className="flex flex-col gap-3">
-          <h2 className="text-lg font-bold">{t("today.todo").replace("{count}", String(total))}</h2>
+        <section className="mt-2 flex flex-col gap-3">
+          <h2 className="flex items-center gap-2 text-lg font-bold">
+            {t("today.todo")}
+            <span className="min-w-7 rounded-full bg-accent px-2 text-center">{total}</span>
+          </h2>
           <Tasks tasks={tasks} />
           {total > tasks.length && (
             <Link
@@ -193,13 +182,12 @@ export default async function TodayPage({
           <p className="text-center text-muted-foreground">{t("today.none.body")}</p>
         </Card>
       )}
-      <Recovered money={numbers.money} />
-      <details className="rounded-lg border border-border bg-background px-4 py-1">
-        <summary className="min-h-11 cursor-pointer py-2.5 font-medium">{t("today.numbers")}</summary>
-        <div className="mt-2 mb-4 flex flex-col gap-3">
+      <Fold title={t("today.numbers")} className="mt-2">
+        <div className="flex flex-col gap-3">
           <NumberTiles numbers={numbers} />
+          <p className="text-muted-foreground">{t("numbers.recovered.how")}</p>
         </div>
-      </details>
+      </Fold>
     </>
   );
 }

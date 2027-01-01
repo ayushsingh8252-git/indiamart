@@ -1,16 +1,16 @@
 import Link from "next/link";
 
 import { addInvoice, changeInvoice, sendReminder } from "@/app/actions";
+import { Fold } from "@/components/fold";
 import { ActionForm } from "@/components/action-form";
 import { Card } from "@/components/page";
+import { Pill } from "@/components/pill";
 import { Field, Input } from "@/components/ui/field";
 import type { Invoice, LeadDetail } from "@/lib/api";
 import { dayOnly, todayInIndia } from "@/lib/dates";
 import { getLang, getTranslator, type MessageKey } from "@/lib/i18n";
 import type { InvoiceAction } from "@/lib/options";
-import { cn, rupees } from "@/lib/utils";
-
-const summary = "min-h-11 cursor-pointer py-2.5 font-medium";
+import { rupees } from "@/lib/utils";
 
 /** `alone` is for the page about one invoice. */
 export async function InvoiceItem({
@@ -46,15 +46,11 @@ export async function InvoiceItem({
           <span className="text-muted-foreground">
             {t("invoice.due")}: {dayOnly(invoice.due_date, lang)}
           </span>
-          <span
-            className={cn(
-              "rounded-lg border-2 px-2 font-medium",
-              status === "paid" && "border-success bg-success/10",
-              (overdue || status === "disputed") && "border-accent bg-accent/10",
-            )}
+          <Pill
+            tone={status === "paid" ? "good" : overdue || status === "disputed" ? "warn" : "plain"}
           >
             {t(`invoice.status.${overdue ? "overdue" : status}`)}
-          </span>
+          </Pill>
         </div>
       </div>
       {status === "paid" && (
@@ -86,13 +82,12 @@ export async function InvoiceItem({
         </>
       )}
       {status !== "paid" && (
-        <details>
-          <summary className={summary}>{t("lead.more")}</summary>
-          <div className="mt-2 flex flex-col gap-3">
+        <Fold plain title={t("lead.more")}>
+          <div className="flex flex-col gap-3">
             {status === "unpaid" && button("dispute", "invoice.dispute", "secondary")}
             {button("delete", "invoice.delete", "secondary")}
           </div>
-        </details>
+        </Fold>
       )}
       {!alone && (
         <Link
@@ -130,14 +125,11 @@ export async function Invoices({ lead }: { lead: LeadDetail }) {
         )}
         {!closed && (
           // A new key closes the form once the new invoice is in the list
-          <details
+          <Fold
             key={invoices[0]?.id ?? "first"}
-            className="rounded-lg border border-border px-4 py-1"
+            title={t(invoices.length ? "invoice.add_new" : "invoice.add")}
           >
-            <summary className={summary}>
-              {t(invoices.length ? "invoice.add_new" : "invoice.add")}
-            </summary>
-            <div className="mt-2 mb-4">
+            <div>
               <ActionForm action={addInvoice} submit="invoice.submit">
                 <p className="text-muted-foreground">{t("invoice.hint")}</p>
                 {lead.status !== "won" && <p>{t("invoice.wins")}</p>}
@@ -162,7 +154,7 @@ export async function Invoices({ lead }: { lead: LeadDetail }) {
                 </Field>
               </ActionForm>
             </div>
-          </details>
+          </Fold>
         )}
       </Card>
     </div>

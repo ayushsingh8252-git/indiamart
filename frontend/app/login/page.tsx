@@ -2,10 +2,14 @@ import Link from "next/link";
 
 import { login, requestMagicLink } from "@/app/actions";
 import { ActionForm } from "@/components/action-form";
+import { Fold } from "@/components/fold";
 import { Card, Page } from "@/components/page";
+import { PasswordInput } from "@/components/password-input";
 import { Field, Input } from "@/components/ui/field";
 import { redirectIfLoggedIn } from "@/lib/api";
-import { getTranslator } from "@/lib/i18n";
+import { getTranslator, titled } from "@/lib/i18n";
+
+export const generateMetadata = titled("login.title");
 
 export default async function LoginPage() {
   await redirectIfLoggedIn();
@@ -19,9 +23,8 @@ export default async function LoginPage() {
             <Input name="email" type="email" autoComplete="email" required />
           </Field>
           <Field label={t("field.password")}>
-            <Input
+            <PasswordInput
               name="password"
-              type="password"
               autoComplete="current-password"
               maxLength={128}
               required
@@ -29,8 +32,7 @@ export default async function LoginPage() {
           </Field>
         </ActionForm>
       </Card>
-      <Card>
-        <h2 className="text-lg font-bold">{t("magic.title")}</h2>
+      <Fold title={t("magic.title")}>
         <ActionForm
           action={requestMagicLink}
           submit="magic.submit"
@@ -41,10 +43,13 @@ export default async function LoginPage() {
             <Input name="email" type="email" autoComplete="email" required />
           </Field>
         </ActionForm>
-      </Card>
+      </Fold>
       <p className="text-center">
         {t("login.no_account")}{" "}
-        <Link href="/signup" className="inline-flex min-h-11 items-center font-medium text-primary underline">
+        <Link
+          href="/signup"
+          className="inline-flex min-h-11 items-center font-medium text-primary underline"
+        >
           {t("signup.submit")}
         </Link>
       </p>

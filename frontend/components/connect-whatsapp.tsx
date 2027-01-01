@@ -1,5 +1,13 @@
-import { CreditCard, ExternalLink, FlaskConical, Smartphone, TriangleAlert, UserRound } from "lucide-react";
+import {
+  CreditCard,
+  ExternalLink,
+  FlaskConical,
+  Smartphone,
+  TriangleAlert,
+  UserRound,
+} from "lucide-react";
 
+import { Fold } from "@/components/fold";
 import { ConnectButton } from "@/components/connect-button";
 import { buttonVariants } from "@/components/ui/button";
 import type { WhatsApp } from "@/lib/api";
@@ -28,7 +36,7 @@ export async function ConnectWhatsApp({
       )}
       <div>
         <p className="font-medium">{t("whatsapp.signup.need")}</p>
-        <ul className="mt-2 flex flex-col gap-2">
+        <ul className="flex flex-col gap-2">
           <li className="flex gap-3">
             <Smartphone aria-hidden className="size-6 shrink-0 text-primary" />
             {t("whatsapp.signup.need.phone")}
@@ -47,16 +55,13 @@ export async function ConnectWhatsApp({
         </p>
       )}
       <ConnectButton signup={signup} />
-      <details className="rounded-lg border border-border px-4 py-1">
-        <summary className="min-h-11 cursor-pointer py-2.5 font-medium">
-          {t("whatsapp.signup.know")}
-        </summary>
-        <ul className="mt-2 mb-4 flex list-disc flex-col gap-2 pl-5">
+      <Fold title={t("whatsapp.signup.know")}>
+        <ul className="flex list-disc flex-col gap-2 pl-5">
           {(["app", "computer", "normal", "cost"] as const).map((point) => (
             <li key={point}>{t(`whatsapp.signup.know.${point}`)}</li>
           ))}
         </ul>
-      </details>
+      </Fold>
     </section>
   );
 }

@@ -1,3 +1,11 @@
+import {
+  Clock,
+  IndianRupee,
+  MessageSquareReply,
+  PhoneIncoming,
+  TriangleAlert,
+  UserRoundPlus,
+} from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
 
@@ -6,12 +14,13 @@ import { ActionForm } from "@/components/action-form";
 import { CallLink } from "@/components/contact-links";
 import { TestCall } from "@/components/calls";
 import { ScoreBadge } from "@/components/lead-badges";
+import { Row, RowButtons, RowTitle } from "@/components/row";
 import { buttonVariants } from "@/components/ui/button";
 import type { Task } from "@/lib/api";
 import { answerText } from "@/lib/calls";
 import { dayOnly, timeAgo } from "@/lib/dates";
 import { getLang, getTranslator, type MessageKey } from "@/lib/i18n";
-import { rupees } from "@/lib/utils";
+import { cn, rupees } from "@/lib/utils";
 
 async function Buttons({ task }: { task: Task }) {
   const { kind, lead, invoice } = task;
@@ -85,6 +94,15 @@ async function About({ task }: { task: Task }) {
   ));
 }
 
+const ICONS = {
+  call_back: PhoneIncoming,
+  dispute: TriangleAlert,
+  reply: MessageSquareReply,
+  check_payment: IndianRupee,
+  overdue: Clock,
+  new_lead: UserRoundPlus,
+};
+
 export async function Tasks({ tasks }: { tasks: Task[] }) {
   const [t, lang] = await Promise.all([getTranslator(), getLang()]);
   return (
@@ -92,38 +110,42 @@ export async function Tasks({ tasks }: { tasks: Task[] }) {
       {tasks.map((task) => {
         const { kind, lead, invoice, at } = task;
         const place = kind === "new_lead" && lead.buyer_city;
+        const Icon = ICONS[kind];
+        const urgent = kind === "dispute" || kind === "overdue";
         return (
-          <li
-            key={`${lead.id} ${kind} ${invoice?.id}`}
-            data-task={kind}
-            className="grid gap-3 rounded-lg border border-border bg-background p-4 shadow-sm lg:grid-cols-[minmax(0,1fr)_20rem] lg:items-center lg:gap-6"
-          >
-            <div className="flex min-w-0 flex-col gap-1">
-              {lead.tier === "hot" && kind === "new_lead" && (
-                <div>
-                  <ScoreBadge lead={lead} />
-                </div>
-              )}
-              <Link
-                href={`/leads/${lead.id}`}
-                className="flex min-h-11 items-center text-lg font-bold text-primary underline underline-offset-4"
-              >
-                <span className="min-w-0 break-words">
-                  {t(`task.${kind}`).replace("{name}", () => lead.buyer_name ?? t("lead.no_name"))}
+          <Row key={`${lead.id} ${kind} ${invoice?.id}`} data-task={kind}>
+            <div className="flex min-w-0 flex-1 flex-col gap-2">
+              <div className="flex items-center gap-3">
+                <span
+                  aria-hidden
+                  className={cn(
+                    "flex size-11 shrink-0 items-center justify-center rounded-full",
+                    urgent ? "bg-accent/20" : "bg-primary/10 text-primary",
+                  )}
+                >
+                  <Icon className="size-5" />
                 </span>
-              </Link>
-              <About task={task} />
-              {kind !== "overdue" && (
-                <p className="text-muted-foreground">
-                  {place && `${place} · `}
-                  {timeAgo(at, lang)}
-                </p>
-              )}
+                <RowTitle href={`/leads/${lead.id}`}>
+                  {t(`task.${kind}`).replace("{name}", () => lead.buyer_name ?? t("lead.no_name"))}
+                </RowTitle>
+              </div>
+              <div className="flex min-w-0 flex-col gap-1 lg:pl-14">
+                <About task={task} />
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-muted-foreground">
+                  {lead.tier === "hot" && kind === "new_lead" && <ScoreBadge lead={lead} />}
+                  {kind !== "overdue" && (
+                    <span>
+                      {place && `${place} · `}
+                      {timeAgo(at, lang)}
+                    </span>
+                  )}
+                </div>
+              </div>
             </div>
-            <div className="grid grid-cols-2 items-end gap-2">
+            <RowButtons>
               <Buttons task={task} />
-            </div>
-          </li>
+            </RowButtons>
+          </Row>
         );
       })}
     </ul>

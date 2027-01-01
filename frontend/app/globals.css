@@ -42,3 +42,37 @@ body {
   font-family: var(--font-sans);
   font-size: 16px;
 }
+
+/* Our own arrow instead of the browser's triangle */
+summary {
+  list-style: none;
+}
+summary::-webkit-details-marker {
+  display: none;
+}
+summary > svg:last-child {
+  transition: rotate 0.15s;
+}
+details[open] > summary > svg:last-child {
+  rotate: 180deg;
+}
+
+.toast {
+  animation: toast 0.2s ease-out;
+}
+@keyframes toast {
+  from {
+    opacity: 0;
+    translate: 0 1rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

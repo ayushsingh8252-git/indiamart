@@ -3,9 +3,12 @@ import Link from "next/link";
 import { signup } from "@/app/actions";
 import { ActionForm } from "@/components/action-form";
 import { Card, Page } from "@/components/page";
+import { PasswordInput } from "@/components/password-input";
 import { Field, Input } from "@/components/ui/field";
 import { redirectIfLoggedIn } from "@/lib/api";
-import { getTranslator } from "@/lib/i18n";
+import { getTranslator, titled } from "@/lib/i18n";
+
+export const generateMetadata = titled("signup.title");
 
 export default async function SignupPage() {
   await redirectIfLoggedIn();
@@ -25,9 +28,8 @@ export default async function SignupPage() {
             <Input name="email" type="email" autoComplete="email" required />
           </Field>
           <Field label={t("field.password")} hint={t("field.password.hint")}>
-            <Input
+            <PasswordInput
               name="password"
-              type="password"
               autoComplete="new-password"
               minLength={8}
               maxLength={128}
@@ -48,7 +50,10 @@ export default async function SignupPage() {
       </Card>
       <p className="text-center">
         {t("signup.have_account")}{" "}
-        <Link href="/login" className="inline-flex min-h-11 items-center font-medium text-primary underline">
+        <Link
+          href="/login"
+          className="inline-flex min-h-11 items-center font-medium text-primary underline"
+        >
           {t("login.submit")}
         </Link>
       </p>

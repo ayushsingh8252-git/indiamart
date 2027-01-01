@@ -1,9 +1,10 @@
-import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
+import { BackLink } from "@/components/back-link";
 import { CallAnswers, CallResult, TestCall } from "@/components/calls";
 import { CallLink, WhatsAppLink } from "@/components/contact-links";
+import { BuyerTitle } from "@/components/buyer-title";
 import { Card } from "@/components/page";
 import { buttonVariants } from "@/components/ui/button";
 import { getCall } from "@/lib/api";
@@ -22,19 +23,8 @@ export default async function CallPage({ params }: { params: Promise<{ id: strin
   const length = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
   return (
     <>
-      <Link
-        href="/calls"
-        className="inline-flex min-h-11 items-center gap-2 self-start font-medium text-primary underline"
-      >
-        <ArrowLeft aria-hidden className="size-5" />
-        {t("calls.back")}
-      </Link>
-      <div>
-        <h1 className="text-2xl font-bold break-words">{lead.buyer_name ?? t("lead.no_name")}</h1>
-        <p className="text-muted-foreground">
-          {[lead.product_asked, lead.buyer_city].filter(Boolean).join(" · ")}
-        </p>
-      </div>
+      <BackLink href="/calls">{t("calls.back")}</BackLink>
+      <BuyerTitle buyer={lead} />
       <div className="grid items-start gap-4 lg:grid-cols-2">
         <Card>
           {call.simulated && <TestCall />}

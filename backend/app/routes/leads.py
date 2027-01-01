@@ -1,12 +1,13 @@
 """The dashboard: numbers, the lead list, one lead, and what a seller can do with it."""
 
+import re
 from datetime import date, datetime, timedelta
 from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict, Field, computed_field
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 
 from app.deps import CurrentSeller, Db
 from app.models import Call, Event, Followup, Invoice, Lead, Message, Quote
@@ -19,7 +20,7 @@ from app.services.quotes import REPLACED, close_quotes, reopen_quote, was_answer
 from app.services.today import CLOSED, UNTOUCHED
 
 router = APIRouter()
-PAGE_SIZE = 50
+PAGE_SIZE = 25  # short enough to scroll through on a phone
 QUICK = timedelta(minutes=5)
 
 
@@ -209,17 +210,43 @@ async def dashboard(seller: CurrentSeller, db: Db) -> dict:
     }
 
 
+def matches(text: str):
+    """What a seller types to find a buyer: a name, a place, a product or part of a number."""
+    found = [
+        column.icontains(text, autoescape=True)
+        for column in (Lead.buyer_name, Lead.buyer_city, Lead.product_asked)
+    ]
+    # However it is written: +91 98250 12345, 098250-12345 or only the last digits
+    digits = re.sub(r"\D", "", text)
+    if len(digits) >= 3 and not re.search(r"[^\d\s()+-]", text):
+        if len(digits) > 10:
+            digits = digits[-10:]
+        found.append(Lead.buyer_phone.contains(digits.lstrip("0") or digits))
+    return or_(*found)
+
+
 @router.get("/leads")
 async def list_leads(
     seller: CurrentSeller,
     db: Db,
     untouched: bool = False,
     sort: Literal["score", "newest"] = "score",
+    q: Annotated[str, Query(max_length=100)] = "",
     page: Annotated[int, Query(ge=1, le=10_000)] = 1,
 ) -> dict:
     where = [Lead.seller_id == seller.id, *([UNTOUCHED] if untouched else [])]
+    if q.strip():
+        where.append(matches(q.strip()))
     newest = (Lead.created_at.desc(), Lead.id)
-    order = newest if sort == "newest" else (Lead.score.desc().nulls_last(), *newest)
+    order = (
+        newest
+        if sort == "newest"
+        else (
+            Lead.status.in_(CLOSED),  # nothing left to do there, so these come last
+            Lead.score.desc().nulls_last(),
+            *newest,
+        )
+    )
     leads = await db.scalars(
         select(Lead).where(*where).order_by(*order).limit(PAGE_SIZE).offset((page - 1) * PAGE_SIZE)
     )

@@ -32,6 +32,17 @@ Where the spec was unclear, outdated or in conflict, this is what we do instead.
 | 9 | When to call | Changed in step 3: 4 hours after the first message with no reply |
 | 12 | Landing page | "17 of 40" is shown as an example. "Works with" is plain text, with no logos until permission is given |
 
+## Screens, after the six steps
+
+- **One choice on the Leads page:** best first, not contacted or newest. Before, a filter and an order could be combined, which was two things to understand.
+- **Search** looks at name, city, product and number, in any way the number is written. A search goes through all leads, not only the chosen list. What was typed stays out of the API log, because it is often a buyer's name or number.
+- **Closed leads come last** and no longer say "Call first".
+- **25 items per page**, not 50, in every list.
+- **A message after each tap** says what happened. Won, lost and paid can be undone from it. Undoing "won" or "lost" does not bring back cancelled reminders; undoing "paid" starts them again the next day.
+- **₹ recovered** is at the top of Today, next to late payments. The tasks follow directly below.
+- **Video placeholders** (asked for in the spec) are gone until there is a video.
+- **States are round, buttons are square.** Before, both had a border and looked alike.
+
 ## Step 6 after Phase 9: privacy, deletion and launch polish
 
 - **Two new columns in `sellers`:** `deletion_requested_at`, needed for the 30 days approved by the owner, and `last_seen_at`. The spec asks for "last login", but a login lasts 30 days, so the last visit says more. It is exact to the hour.

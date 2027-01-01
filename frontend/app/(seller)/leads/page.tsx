@@ -1,37 +1,50 @@
-import { CircleCheck, Inbox } from "lucide-react";
+import { CircleCheck, Inbox, SearchX } from "lucide-react";
 import Link from "next/link";
 
+import { Filters } from "@/components/filters";
 import { LeadList } from "@/components/lead-list";
 import { Card } from "@/components/page";
 import { Pager, readPage } from "@/components/pager";
+import { Search } from "@/components/search";
 import { buttonVariants } from "@/components/ui/button";
 import { getLeads, getNumbers } from "@/lib/api";
-import { getTranslator } from "@/lib/i18n";
+import { getTranslator, titled, type MessageKey } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
-type Search = { filter?: string; sort?: string; page?: string };
+export const generateMetadata = titled("nav.leads");
 
-async function Empty({ untouched, anyLeads }: { untouched: boolean; anyLeads: boolean }) {
+type Params = { filter?: string; sort?: string; page?: string; q?: string };
+
+async function Empty({
+  show,
+  anyLeads,
+}: {
+  show: "search" | "untouched" | "all";
+  anyLeads: boolean;
+}) {
   const t = await getTranslator();
-  const Icon = untouched ? CircleCheck : Inbox;
-  const title = !anyLeads
-    ? "dashboard.empty.title"
-    : untouched
-      ? "untouched.none.title"
-      : "leads.none.title";
+  const Icon = !anyLeads ? Inbox : { search: SearchX, untouched: CircleCheck, all: Inbox }[show];
+  const [title, body] = (
+    !anyLeads
+      ? ["dashboard.empty.title", "dashboard.empty.body"]
+      : {
+          search: ["leads.search.none", "leads.search.none.body"],
+          untouched: ["untouched.none.title", "untouched.none.body"],
+          all: ["leads.none.title", null],
+        }[show]
+  ) as [MessageKey, MessageKey | null];
   return (
     <Card>
       <Icon
         aria-hidden
         strokeWidth={1.25}
-        className={cn("mx-auto size-16", untouched ? "text-success" : "text-primary")}
+        className={cn(
+          "mx-auto size-16",
+          anyLeads && show === "untouched" ? "text-success" : "text-primary",
+        )}
       />
       <h2 className="text-center text-lg font-bold">{t(title)}</h2>
-      {(!anyLeads || untouched) && (
-        <p className="text-center text-muted-foreground">
-          {t(anyLeads ? "untouched.none.body" : "dashboard.empty.body")}
-        </p>
-      )}
+      {body && <p className="text-center text-muted-foreground">{t(body)}</p>}
       <Link href={anyLeads ? "/leads" : "/onboarding/im"} className={buttonVariants()}>
         {t(anyLeads ? "leads.all" : "dashboard.empty.fix")}
       </Link>
@@ -39,82 +52,78 @@ async function Empty({ untouched, anyLeads }: { untouched: boolean; anyLeads: bo
   );
 }
 
-export default async function LeadsPage({ searchParams }: { searchParams: Promise<Search> }) {
+export default async function LeadsPage({ searchParams }: { searchParams: Promise<Params> }) {
   const search = await searchParams;
-  const untouched = search.filter === "untouched";
-  const newest = search.sort === "newest";
+  const q = String(search.q ?? "")
+    .trim()
+    .slice(0, 100);
+  // One choice instead of a filter and an order: a search looks through everything
+  const show = q
+    ? "search"
+    : search.filter === "untouched"
+      ? "untouched"
+      : search.sort === "newest"
+        ? "newest"
+        : "best";
   const page = readPage(search.page);
   const query = new URLSearchParams({
-    untouched: String(untouched),
-    sort: newest ? "newest" : "score",
+    untouched: String(show === "untouched"),
+    sort: show === "newest" ? "newest" : "score",
     page: String(page),
+    q,
   });
-  const [t, numbers, { leads, pages }] = await Promise.all([
+  const [t, numbers, { leads, total, pages }] = await Promise.all([
     getTranslator(),
     getNumbers(),
     getLeads(query),
   ]);
-
-  const link = (change: Search) => {
-    const next = {
-      ...(untouched && { filter: "untouched" }),
-      ...(newest && { sort: "newest" }),
-      ...change,
-    };
-    const params = new URLSearchParams(Object.entries(next).filter(([, value]) => value));
-    return params.size ? `/leads?${params}` : "/leads";
+  const own = {
+    search: { q },
+    untouched: { filter: "untouched" },
+    newest: { sort: "newest" },
+    best: {},
   };
-  const tab = (active: boolean) =>
-    cn(buttonVariants({ variant: active ? "default" : "secondary" }), "px-3 text-center");
+  const link = (to: number) =>
+    `/leads?${new URLSearchParams({ ...own[show], page: String(to) } as Record<string, string>)}`;
 
   return (
     <>
       <h1 className="text-2xl font-bold">{t("leads.title")}</h1>
       {numbers.total > 0 && (
-        <div className="flex flex-col gap-3 lg:flex-row lg:justify-between">
-          <div className="grid grid-cols-2 gap-2">
-            <Link
-              href={link({ filter: undefined })}
-              aria-current={untouched ? undefined : "true"}
-              className={tab(!untouched)}
-            >
-              {t("leads.all")}
-            </Link>
-            <Link
-              href={link({ filter: "untouched" })}
-              aria-current={untouched ? "true" : undefined}
-              className={tab(untouched)}
-            >
-              {t("leads.untouched")}
-            </Link>
+        <div className="flex flex-col gap-3 lg:flex-row-reverse lg:items-center lg:justify-between">
+          <div className="lg:w-96">
+            <Search value={q} />
           </div>
-          <div className="flex flex-wrap items-center gap-x-4">
-            <span className="text-muted-foreground">{t("leads.sort")}:</span>
-            {([undefined, "newest"] as const).map((sort) => {
-              const active = newest === (sort === "newest");
-              return (
-                <Link
-                  key={sort ?? "score"}
-                  href={link({ sort })}
-                  aria-current={active ? "true" : undefined}
-                  className={cn(
-                    "inline-flex min-h-11 items-center",
-                    active ? "font-bold" : "text-primary underline",
-                  )}
-                >
-                  {t(`leads.sort.${sort ?? "score"}`)}
-                </Link>
-              );
-            })}
-          </div>
+          {q ? (
+            <p role="status" className="font-medium">
+              {t("leads.found").replace("{count}", String(total))}
+            </p>
+          ) : (
+            <Filters
+              current={show}
+              choices={[
+                { value: "best", label: t("leads.sort.score"), href: "/leads" },
+                {
+                  value: "untouched",
+                  label: t("leads.untouched"),
+                  href: "/leads?filter=untouched",
+                  count: numbers.untouched,
+                },
+                { value: "newest", label: t("leads.sort.newest"), href: "/leads?sort=newest" },
+              ]}
+            />
+          )}
         </div>
       )}
       {leads.length > 0 ? (
         <LeadList leads={leads} />
       ) : (
-        <Empty untouched={untouched && page === 1} anyLeads={numbers.total > 0} />
+        <Empty
+          show={show === "search" || (show === "untouched" && page === 1) ? show : "all"}
+          anyLeads={numbers.total > 0}
+        />
       )}
-      {leads.length > 0 && <Pager page={page} pages={pages} link={(to) => link({ page: String(to) })} />}
+      {leads.length > 0 && <Pager page={page} pages={pages} link={link} />}
     </>
   );
 }

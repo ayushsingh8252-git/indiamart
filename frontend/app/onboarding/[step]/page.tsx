@@ -1,23 +1,21 @@
-import { CircleCheck, CirclePlay } from "lucide-react";
+import { CircleCheck } from "lucide-react";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 
 import { connectWhatsApp, nextStep, saveCatalogue, saveWhatsApp } from "@/app/actions";
+import { Fold } from "@/components/fold";
 import { ActionForm } from "@/components/action-form";
 import { ConnectButton } from "@/components/connect-button";
 import { ConnectWhatsApp, PaymentCard } from "@/components/connect-whatsapp";
 import { ConnectionTest } from "@/components/connection-test";
 import { CopyField } from "@/components/copy-field";
 import { HelpLink } from "@/components/help-link";
-import { Card, Page } from "@/components/page";
+import { Card, SetUpPage } from "@/components/page";
 import { Field, Input, Select, Textarea } from "@/components/ui/field";
 import { WhatsAppStatus } from "@/components/whatsapp-status";
 import { getWhatsApp, homeFor, requireSeller, type Seller } from "@/lib/api";
 import { getTranslator } from "@/lib/i18n";
 import { CATEGORIES, STATES, STEPS, type Step } from "@/lib/options";
-
-const folded = "rounded-lg border border-border px-4 py-1";
-const summary = "min-h-11 cursor-pointer py-2.5 font-medium";
 
 async function StepForm({ step, seller }: { step: Step; seller: Seller }) {
   const t = await getTranslator();
@@ -77,31 +75,25 @@ async function StepForm({ step, seller }: { step: Step; seller: Seller }) {
             <ActionForm action={nextStep} submit="onboarding.continue">
               <input type="hidden" name="step" value="wa" />
             </ActionForm>
-            <details className={folded}>
-              <summary className={summary}>{t("whatsapp.other_number")}</summary>
-              <div className="mt-2 mb-4">{numberForm("secondary")}</div>
-            </details>
+            <Fold title={t("whatsapp.other_number")}>
+              <div>{numberForm("secondary")}</div>
+            </Fold>
           </>
         ) : signup ? (
-          <details className={folded}>
-            <summary className={summary}>{t("whatsapp.help")}</summary>
-            <div className="mt-2 mb-4">{numberForm("secondary")}</div>
-          </details>
+          <Fold title={t("whatsapp.help")}>
+            <div>{numberForm("secondary")}</div>
+          </Fold>
         ) : (
           numberForm()
         )}
         {signup && connected && !again && (
-          <details className={folded}>
-            <summary className={summary}>{t("whatsapp.other_number")}</summary>
-            <div className="mt-2 mb-4">
+          <Fold title={t("whatsapp.other_number")}>
+            <div>
               <ConnectButton signup={signup} variant="secondary" />
             </div>
-          </details>
+          </Fold>
         )}
-        <details className={folded}>
-          <summary className={summary}>
-            {t(connected ? "whatsapp.change" : "whatsapp.have_details")}
-          </summary>
+        <Fold title={t(connected ? "whatsapp.change" : "whatsapp.have_details")}>
           <p className="mb-4 text-muted-foreground">{t("whatsapp.details_hint")}</p>
           <div className="mb-4">
             <ActionForm action={connectWhatsApp} submit="whatsapp.connect" variant="secondary">
@@ -116,7 +108,7 @@ async function StepForm({ step, seller }: { step: Step; seller: Seller }) {
               </Field>
             </ActionForm>
           </div>
-        </details>
+        </Fold>
       </>
     );
   }
@@ -132,9 +124,8 @@ async function StepForm({ step, seller }: { step: Step; seller: Seller }) {
           required
         />
       </Field>
-      <details className={folded}>
-        <summary className={summary}>{t("onboarding.catalogue.more")}</summary>
-        <div className="mt-2 mb-4 flex flex-col gap-4">
+      <Fold title={t("onboarding.catalogue.more")}>
+        <div className="flex flex-col gap-4">
           <Field label={t("field.category")}>
             <Select name="category" defaultValue={seller.category}>
               {CATEGORIES.map((c) => (
@@ -170,7 +161,7 @@ async function StepForm({ step, seller }: { step: Step; seller: Seller }) {
             />
           </Field>
         </div>
-      </details>
+      </Fold>
     </ActionForm>
   );
 }
@@ -186,12 +177,8 @@ export default async function OnboardingPage({ params }: { params: Promise<{ ste
   const done = seller.onboarding_step === "done";
 
   return (
-    <Page>
-      {done ? (
-        <Link href="/dashboard" className="inline-flex min-h-11 items-center self-start font-medium text-primary underline">
-          {t("onboarding.home")}
-        </Link>
-      ) : (
+    <SetUpPage seller={seller}>
+      {!done && (
         <>
           <div className="flex items-center justify-between">
             <p>
@@ -218,10 +205,6 @@ export default async function OnboardingPage({ params }: { params: Promise<{ ste
       )}
       <h1 className="text-2xl font-bold">{t(`onboarding.${step}.title`)}</h1>
       <Card>
-        <div className="flex items-center gap-3 rounded-lg bg-surface p-4 text-muted-foreground">
-          <CirclePlay aria-hidden className="size-6 shrink-0" />
-          {t("onboarding.video")}
-        </div>
         <StepForm step={step} seller={seller} />
       </Card>
       {!done && !(step === "wa" && seller.wa_number) && (
@@ -238,6 +221,6 @@ export default async function OnboardingPage({ params }: { params: Promise<{ ste
           {t("account.title")}
         </Link>
       )}
-    </Page>
+    </SetUpPage>
   );
 }

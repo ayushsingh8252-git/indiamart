@@ -1,12 +1,14 @@
-import { CirclePlay, FileText, IndianRupee, MessageCircle } from "lucide-react";
+import { FileText, IndianRupee, MessageCircle } from "lucide-react";
 import Link from "next/link";
 
 import { toggleLang } from "@/app/actions";
 import { Footer } from "@/components/footer";
+import { Logo } from "@/components/logo";
 import { Card } from "@/components/page";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { redirectIfLoggedIn } from "@/lib/api";
 import { getTranslator } from "@/lib/i18n";
+import { STEPS } from "@/lib/options";
 import { cn } from "@/lib/utils";
 
 const CARDS = [
@@ -29,14 +31,16 @@ export default async function Home() {
   return (
     <>
       <header className="flex items-center gap-2 border-b border-border bg-background px-4 py-2 lg:px-8">
-        <span className="mr-auto text-xl font-bold text-primary">{t("app.name")}</span>
+        <span className="mr-auto flex">
+          <Logo name={t("app.name")} />
+        </span>
         <form action={toggleLang}>
-          <Button variant="secondary" className="px-3">
+          <Button variant="secondary" className="px-2.5 whitespace-nowrap sm:px-3">
             {t("language.switch")}
           </Button>
         </form>
-        <Link href="/login" className={cn(buttonVariants({ variant: "secondary" }), "px-3")}>
-          {t("login.submit")}
+        <Link href="/login" className={cn(buttonVariants({ variant: "secondary" }), "px-2.5 whitespace-nowrap sm:px-3")}>
+          {t("landing.login")}
         </Link>
       </header>
       <main className="mx-auto flex max-w-5xl flex-col gap-10 p-4 pt-8 lg:pt-14">
@@ -83,15 +87,32 @@ export default async function Home() {
         <section className="grid gap-4 md:grid-cols-3">
           {CARDS.map(({ name, Icon }) => (
             <Card key={name}>
-              <Icon aria-hidden className="size-8 text-primary" />
+              <span
+                aria-hidden
+                className="flex size-12 items-center justify-center rounded-full bg-primary/10 text-primary"
+              >
+                <Icon className="size-6" />
+              </span>
               <h2 className="text-xl font-bold">{t(`landing.${name}.title`)}</h2>
               <p>{t(`landing.${name}.body`)}</p>
             </Card>
           ))}
         </section>
-        <section className="flex min-h-44 flex-col items-center justify-center gap-3 rounded-lg border border-border bg-background p-6 text-center text-muted-foreground">
-          <CirclePlay aria-hidden className="size-10" />
-          {t("onboarding.video")}
+        <section className="flex flex-col gap-4">
+          <h2 className="text-2xl font-bold">{t("landing.start.title")}</h2>
+          <ol className="grid gap-4 md:grid-cols-3">
+            {STEPS.map((step, i) => (
+              <li key={step} className="flex items-center gap-3 text-lg">
+                <span
+                  aria-hidden
+                  className="flex size-11 shrink-0 items-center justify-center rounded-full bg-primary font-bold text-white"
+                >
+                  {i + 1}
+                </span>
+                {t(`landing.start.${step}`)}
+              </li>
+            ))}
+          </ol>
         </section>
         <section className="flex flex-col items-center gap-4 text-center">
           <h2 className="text-2xl font-bold">{t("landing.end")}</h2>

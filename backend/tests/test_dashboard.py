@@ -1,6 +1,7 @@
 """The dashboard numbers, the lead list, and everything a seller can click."""
 
 import asyncio
+import logging
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
@@ -8,7 +9,7 @@ import pytest
 from sqlalchemy import select
 
 from app import seed
-from app.main import app
+from app.main import HideWebhookSecret, app
 from app.models import Event, Followup, Lead, Seller, SellerSettings, WaTemplate
 from app.services import guards
 from app.services.whatsapp import WhatsAppError
@@ -132,10 +133,60 @@ async def test_untouched_filter_matches_the_number(seller):
 
 async def test_pages_show_every_lead_once(seller):
     await add_leads(*[{"score": 50}] * 120)
-    pages = [(await seller.get(f"/leads?page={n}")).json() for n in (1, 2, 3, 4)]
-    assert [len(p["leads"]) for p in pages] == [50, 50, 20, 0]
+    pages = [(await seller.get(f"/leads?page={n}")).json() for n in range(1, 7)]
+    assert [len(p["leads"]) for p in pages] == [25, 25, 25, 25, 20, 0]
     assert len({x["id"] for p in pages for x in p["leads"]}) == 120
-    assert pages[0]["pages"] == 3
+    assert pages[0]["pages"] == 5
+
+
+async def test_closed_leads_come_last(seller):
+    await add_leads(
+        {"score": 90, "status": "won"}, {"score": 40}, {"score": 80, "status": "lost"}, {}
+    )
+    leads = (await seller.get("/leads")).json()["leads"]
+    assert [x["score"] for x in leads] == [40, None, 90, 80]
+
+
+@pytest.mark.parametrize(
+    "text, found",
+    [
+        ("zoya", ["Zoya Ansari"]),
+        ("  ANSARI ", ["Zoya Ansari"]),
+        ("surat", ["Zoya Ansari"]),
+        ("soda", ["100% Traders"]),
+        ("+91 98250 12345", ["Zoya Ansari"]),
+        ("098250-12345", ["Zoya Ansari"]),
+        ("2345", ["Zoya Ansari"]),
+        ("12", []),  # too short to mean a number
+        ("100%", ["100% Traders"]),
+        ("%", ["100% Traders"]),  # not "anything"
+        ("_", []),
+        ("nobody", []),
+        ("   ", ["100% Traders", "Zoya Ansari"]),
+    ],
+)
+async def test_finding_a_buyer(seller, text, found):
+    await add_leads(
+        {"buyer_name": "Zoya Ansari", "buyer_phone": "+919825012345", "buyer_city": "Surat"},
+        {"buyer_name": "100% Traders", "buyer_phone": "+917000099999", "product_asked": "Soda"},
+    )
+    result = (await seller.get("/leads", params={"q": text})).json()
+    assert sorted(x["buyer_name"] for x in result["leads"]) == found
+    assert result["total"] == len(found)
+
+
+async def test_searching_finds_only_your_own_buyers(seller, client):
+    await add_leads({"buyer_name": "Zoya Ansari"})
+    other = SIGNUP | {"email": "other@example.com"}
+    assert (await client.post("/auth/signup", json=other)).status_code == 204
+    assert (await client.get("/leads?q=zoya")).json()["total"] == 0
+
+
+def test_a_search_stays_out_of_the_log():
+    path = "/leads?page=1&q=%2B919825012345&sort=score"
+    record = logging.LogRecord("x", 20, "", 0, "%s", (path,), None)
+    HideWebhookSecret().filter(record)
+    assert record.getMessage() == "/leads?page=1&q=***&sort=score"
 
 
 async def test_long_texts_are_cut_in_the_list_only(seller):
@@ -144,7 +195,7 @@ async def test_long_texts_are_cut_in_the_list_only(seller):
     assert len((await seller.get(f"/leads/{id}")).json()["requirement_text"]) == 5000
 
 
-@pytest.mark.parametrize("query", ["page=0", "page=99999", "sort=name"])
+@pytest.mark.parametrize("query", ["page=0", "page=99999", "sort=name", "q=" + "x" * 101])
 async def test_bad_queries(seller, query):
     assert (await seller.get(f"/leads?{query}")).status_code == 422
 

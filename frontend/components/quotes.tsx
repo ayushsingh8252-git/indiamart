@@ -1,16 +1,16 @@
 import { FileText } from "lucide-react";
 
 import { addQuote, setQuoteAmount } from "@/app/actions";
+import { Fold } from "@/components/fold";
 import { ActionForm } from "@/components/action-form";
 import { Card } from "@/components/page";
 import { PdfInput } from "@/components/pdf-input";
+import { Pill } from "@/components/pill";
 import { Field, Input } from "@/components/ui/field";
 import type { LeadDetail, Quote } from "@/lib/api";
 import { dateTime, dayOnly } from "@/lib/dates";
 import { getLang, getTranslator } from "@/lib/i18n";
 import { cn, rupees } from "@/lib/utils";
-
-const summary = "min-h-11 cursor-pointer py-2.5 font-medium";
 
 export async function QuoteItem({ quote }: { quote: Quote }) {
   const [t, lang] = await Promise.all([getTranslator(), getLang()]);
@@ -33,12 +33,18 @@ export async function QuoteItem({ quote }: { quote: Quote }) {
           {t("quote.name")} {quote.quote_number}
         </span>
         {quote.amount !== null && (
-          <span className={cn(!replaced && "text-xl font-bold")}>
-            {rupees(quote.amount)}
-          </span>
+          <span className={cn(!replaced && "text-xl font-bold")}>{rupees(quote.amount)}</span>
         )}
       </div>
-      <p>{t(replaced ? "quote.status.replaced" : `quote.status.${quote.status}`)}</p>
+      <div>
+        {replaced ? (
+          t("quote.status.replaced")
+        ) : (
+          <Pill tone={["sent", "lost"].includes(quote.status) ? "plain" : "good"}>
+            {t(`quote.status.${quote.status}`)}
+          </Pill>
+        )}
+      </div>
       <p className="text-muted-foreground">
         {t("quote.sent_on")}: {dateTime(quote.sent_at, lang)}
       </p>
@@ -65,10 +71,9 @@ export async function QuoteItem({ quote }: { quote: Quote }) {
             {amountForm}
           </div>
         ) : (
-          <details>
-            <summary className={summary}>{t("quote.change_amount")}</summary>
-            <div className="mt-2">{amountForm}</div>
-          </details>
+          <Fold plain title={t("quote.change_amount")}>
+            <div>{amountForm}</div>
+          </Fold>
         ))}
     </li>
   );
@@ -110,15 +115,12 @@ export async function Quotes({ lead }: { lead: LeadDetail }) {
         )}
         {!closed && (
           // A new key closes the form once the new quote is in the list
-          <details
+          <Fold
             key={lead.quotes[0]?.id ?? "first"}
-            className="rounded-lg border border-border px-4 py-1"
+            title={t(lead.quotes.length ? "quote.add_new" : "quote.add")}
           >
-            <summary className={summary}>
-              {t(lead.quotes.length ? "quote.add_new" : "quote.add")}
-            </summary>
-            <div className="mt-2 mb-4">{form}</div>
-          </details>
+            <div>{form}</div>
+          </Fold>
         )}
       </Card>
     </div>

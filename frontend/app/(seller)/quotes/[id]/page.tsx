@@ -1,12 +1,14 @@
-import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import { changeQuote } from "@/app/actions";
+import { Fold } from "@/components/fold";
 import { ActionForm } from "@/components/action-form";
+import { BackLink } from "@/components/back-link";
 import { CallLink, WhatsAppLink } from "@/components/contact-links";
 import { LoseForm } from "@/components/lose-form";
 import { OneTapInvoice } from "@/components/one-tap-invoice";
+import { BuyerTitle } from "@/components/buyer-title";
 import { Card } from "@/components/page";
 import { QuoteItem } from "@/components/quotes";
 import { Reminders, Thread } from "@/components/story";
@@ -27,19 +29,8 @@ export default async function QuotePage({ params }: { params: Promise<{ id: stri
   );
   return (
     <>
-      <Link
-        href="/quotes"
-        className="inline-flex min-h-11 items-center gap-2 self-start font-medium text-primary underline"
-      >
-        <ArrowLeft aria-hidden className="size-5" />
-        {t("quotes.back")}
-      </Link>
-      <div>
-        <h1 className="text-2xl font-bold break-words">{lead.buyer_name ?? t("lead.no_name")}</h1>
-        <p className="text-muted-foreground">
-          {[lead.product_asked, lead.buyer_city].filter(Boolean).join(" · ")}
-        </p>
-      </div>
+      <BackLink href="/quotes">{t("quotes.back")}</BackLink>
+      <BuyerTitle buyer={lead} />
       {suggested_invoice?.amount && (
         <OneTapInvoice quoteId={quote.id} invoice={suggested_invoice} />
       )}
@@ -59,15 +50,12 @@ export default async function QuotePage({ params }: { params: Promise<{ id: stri
                 )}
               </div>
               {button("won", "lead.won")}
-              <details className="rounded-lg border border-border px-4 py-1">
-                <summary className="min-h-11 cursor-pointer py-2.5 font-medium">
-                  {t("lead.more")}
-                </summary>
-                <div className="mt-2 mb-4 flex flex-col gap-6">
+              <Fold title={t("lead.more")}>
+                <div className="flex flex-col gap-6">
                   <LoseForm leadId={lead.id} />
                   {quote.status === "sent" && button("delete", "quote.delete")}
                 </div>
-              </details>
+              </Fold>
             </>
           )}
         </Card>
@@ -79,10 +67,7 @@ export default async function QuotePage({ params }: { params: Promise<{ id: stri
           <Card>
             <h2 className="text-lg font-bold">{t("lead.thread")}</h2>
             <Thread messages={messages} />
-            <Link
-              href={`/leads/${lead.id}`}
-              className={buttonVariants({ variant: "secondary" })}
-            >
+            <Link href={`/leads/${lead.id}`} className={buttonVariants({ variant: "secondary" })}>
               {t("task.open")}
             </Link>
           </Card>

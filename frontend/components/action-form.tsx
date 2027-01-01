@@ -1,9 +1,11 @@
 "use client";
 
+import { LoaderCircle } from "lucide-react";
 import { startTransition, useActionState, type ReactNode } from "react";
 
 import type { FormState } from "@/app/actions";
 import { useT } from "@/components/i18n-provider";
+import { showToast } from "@/components/toaster";
 import { Button } from "@/components/ui/button";
 import type { MessageKey } from "@/lib/i18n";
 
@@ -18,7 +20,12 @@ type Props = {
 
 export function ActionForm({ action, submit, variant, disabled, done, children }: Props) {
   const t = useT();
-  const [state, run, pending] = useActionState(action, {});
+  const [state, run, pending] = useActionState(async (before: FormState, form: FormData) => {
+    const after = await action(before, form);
+    // `after` is undefined if the action has moved on to another page
+    if (after?.toast) showToast(after.toast);
+    return after;
+  }, {});
   if (state.done && done) return done;
 
   return (
@@ -44,6 +51,7 @@ export function ActionForm({ action, submit, variant, disabled, done, children }
         </p>
       )}
       <Button variant={variant} disabled={pending || disabled} className="w-full px-2">
+        {pending && <LoaderCircle aria-hidden className="size-5 animate-spin" />}
         {t(pending ? "form.wait" : submit)}
       </Button>
     </form>

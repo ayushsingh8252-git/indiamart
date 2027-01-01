@@ -1,9 +1,10 @@
-import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
+import { BackLink } from "@/components/back-link";
 import { CallLink, WhatsAppLink } from "@/components/contact-links";
 import { InvoiceItem } from "@/components/invoices";
+import { BuyerTitle } from "@/components/buyer-title";
 import { Card } from "@/components/page";
 import { Reminders, Thread, withoutReplaced } from "@/components/story";
 import { buttonVariants } from "@/components/ui/button";
@@ -22,19 +23,8 @@ export default async function PaymentPage({ params }: { params: Promise<{ id: st
   const planned = followups.some((f) => f.status === "scheduled");
   return (
     <>
-      <Link
-        href="/payments"
-        className="inline-flex min-h-11 items-center gap-2 self-start font-medium text-primary underline"
-      >
-        <ArrowLeft aria-hidden className="size-5" />
-        {t("payments.back")}
-      </Link>
-      <div>
-        <h1 className="text-2xl font-bold break-words">{lead.buyer_name ?? t("lead.no_name")}</h1>
-        <p className="text-muted-foreground">
-          {[lead.product_asked, lead.buyer_city].filter(Boolean).join(" · ")}
-        </p>
-      </div>
+      <BackLink href="/payments">{t("payments.back")}</BackLink>
+      <BuyerTitle buyer={lead} />
       <div className="grid items-start gap-4 lg:grid-cols-2">
         <div className="flex min-w-0 flex-col gap-4">
           <Card>
@@ -74,10 +64,7 @@ export default async function PaymentPage({ params }: { params: Promise<{ id: st
           <Card>
             <h2 className="text-lg font-bold">{t("lead.thread")}</h2>
             <Thread messages={messages} />
-            <Link
-              href={`/leads/${lead.id}`}
-              className={buttonVariants({ variant: "secondary" })}
-            >
+            <Link href={`/leads/${lead.id}`} className={buttonVariants({ variant: "secondary" })}>
               {t("task.open")}
             </Link>
           </Card>

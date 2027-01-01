@@ -7,69 +7,62 @@ import { CallLink } from "@/components/contact-links";
 import { Filters } from "@/components/filters";
 import { Card } from "@/components/page";
 import { Pager, readPage } from "@/components/pager";
+import { Pill } from "@/components/pill";
+import { Avatar, Row, RowButtons, RowTitle } from "@/components/row";
 import { buttonVariants } from "@/components/ui/button";
 import { getQuotes, type QuoteRow } from "@/lib/api";
 import { dateTime, timeAgo } from "@/lib/dates";
-import { getLang, getTranslator } from "@/lib/i18n";
+import { getLang, getTranslator, titled } from "@/lib/i18n";
 import { QUOTE_FILTERS } from "@/lib/options";
 import { cn, rupees } from "@/lib/utils";
+
+export const generateMetadata = titled("nav.quotes");
 
 async function QuoteCard({ quote }: { quote: QuoteRow }) {
   const [t, lang] = await Promise.all([getTranslator(), getLang()]);
   const { lead, status } = quote;
   const open = status !== "won" && status !== "lost";
   return (
-    <li
-      data-quote={status}
-      className="grid gap-3 rounded-lg border border-border bg-background p-4 shadow-sm lg:grid-cols-[minmax(0,1fr)_20rem] lg:items-center lg:gap-6"
-    >
-      <div className="flex min-w-0 flex-col gap-1">
-        <div className="flex items-center justify-between gap-3">
-          <Link
-            href={`/quotes/${quote.id}`}
-            className="flex min-h-11 min-w-0 items-center text-lg font-bold text-primary underline underline-offset-4"
-          >
-            <span className="min-w-0 break-words">{lead.buyer_name ?? t("lead.no_name")}</span>
-          </Link>
-          <span
-            className={cn(
-              "shrink-0 rounded-lg border px-2.5 py-1",
-              status === "won" || (open && status !== "sent")
-                ? "border-success bg-success/10 font-medium"
-                : "border-border",
+    <Row data-quote={status}>
+      <div className="flex min-w-0 flex-1 gap-3">
+        <Avatar name={lead.buyer_name} />
+        <div className="flex min-w-0 flex-1 flex-col gap-1">
+          <div className="flex items-baseline justify-between gap-3">
+            <RowTitle href={`/quotes/${quote.id}`}>{lead.buyer_name ?? t("lead.no_name")}</RowTitle>
+            {quote.amount !== null && (
+              <strong className="shrink-0 text-lg">{rupees(quote.amount)}</strong>
             )}
-          >
-            {t(`quote.status.${status}`)}
-          </span>
-        </div>
-        <p className="break-words">
-          {quote.amount !== null && (
-            <>
-              <strong className="text-xl">{rupees(quote.amount)}</strong> ·{" "}
-            </>
-          )}
-          {lead.product_asked}
-        </p>
-        <p className="text-muted-foreground">
-          {quote.quote_number && `${t("quote.name")} ${quote.quote_number} · `}
-          {timeAgo(quote.sent_at, lang)}
-        </p>
-        {quote.next_reminder && (
+          </div>
+          {lead.product_asked && <p className="break-words">{lead.product_asked}</p>}
           <p className="text-muted-foreground">
-            {t("reminder.next")}: {dateTime(quote.next_reminder, lang)}
+            {quote.quote_number && `${t("quote.name")} ${quote.quote_number} · `}
+            {timeAgo(quote.sent_at, lang)}
           </p>
-        )}
+          {quote.next_reminder && (
+            <p className="text-muted-foreground">
+              {t("reminder.next")}: {dateTime(quote.next_reminder, lang)}
+            </p>
+          )}
+          <div className="mt-0.5">
+            <Pill tone={status === "won" || (open && status !== "sent") ? "good" : "plain"}>
+              {t(`quote.status.${status}`)}
+            </Pill>
+          </div>
+        </div>
       </div>
-      {open && (
-        <div className="grid grid-cols-2 items-end gap-2">
+      {open ? (
+        <RowButtons>
           {lead.buyer_phone ? <CallLink id={lead.id} phone={lead.buyer_phone} /> : <span />}
           <ActionForm action={changeQuote} submit="lead.won" variant="secondary">
             <input type="hidden" name="id" value={quote.id} />
             <input type="hidden" name="do" value="won" />
           </ActionForm>
-        </div>
+        </RowButtons>
+      ) : (
+        // Keeps the amounts of all rows in one line
+        <span className="hidden w-80 shrink-0 lg:block" />
       )}
-    </li>
+    </Row>
   );
 }
 

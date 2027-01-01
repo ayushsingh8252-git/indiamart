@@ -2,12 +2,12 @@ import { FlaskConical } from "lucide-react";
 import Link from "next/link";
 
 import { Card } from "@/components/page";
+import { Pill } from "@/components/pill";
 import { buttonVariants } from "@/components/ui/button";
 import type { Call } from "@/lib/api";
 import { ANSWERS, answerText, resultKey } from "@/lib/calls";
 import { dateTime } from "@/lib/dates";
 import { getLang, getTranslator } from "@/lib/i18n";
-import { cn } from "@/lib/utils";
 
 /** Nobody may mistake a simulated call for a real one. */
 export async function TestCall() {
@@ -23,15 +23,12 @@ export async function TestCall() {
 export async function CallResult({ call }: { call: Call }) {
   const t = await getTranslator();
   return (
-    <span
+    <Pill
       data-result={call.outcome ?? call.status}
-      className={cn(
-        "inline-block rounded-lg border-2 border-border px-2 font-medium",
-        call.outcome === "qualified" && "border-success bg-success/10",
-      )}
+      tone={call.outcome === "qualified" ? "good" : "plain"}
     >
       {t(resultKey(call))}
-    </span>
+    </Pill>
   );
 }
 

@@ -45,7 +45,7 @@ export function Tabs({ place }: { place: "bottom" | "side" }) {
               active && (bottom ? "border-primary text-primary" : "bg-primary/10 text-primary"),
             )}
           >
-            <Icon aria-hidden className={cn("shrink-0", bottom ? "size-6" : "size-5 text-primary")} />
+            <Icon aria-hidden className={cn("shrink-0", bottom ? "size-6" : "size-5")} />
             {t(label)}
           </Link>
         );

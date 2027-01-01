@@ -34,14 +34,15 @@ CHECK_TIMEOUT_SECONDS = 2
 
 
 class HideWebhookSecret(logging.Filter):
-    """The addresses IndiaMART and Sarvam post to contain a secret; keep it out of the log."""
+    """Keeps two things out of the log: the secret in the addresses that IndiaMART and Sarvam
+    post to, and what a seller searches for, which is often a buyer's name or number."""
+
+    SECRET = re.compile(r"(/webhooks/(?:indiamart|voice/[^/?\s]+)/)[^/?\s]+|([?&]q=)[^&\s]+")
 
     def filter(self, record: logging.LogRecord) -> bool:
         if isinstance(record.args, tuple):
             record.args = tuple(
-                re.sub(r"(/webhooks/(?:indiamart|voice/[^/?\s]+)/)[^/?\s]+", r"\1***", a)
-                if isinstance(a, str)
-                else a
+                self.SECRET.sub(lambda m: f"{m[1] or m[2]}***", a) if isinstance(a, str) else a
                 for a in record.args
             )
         return True

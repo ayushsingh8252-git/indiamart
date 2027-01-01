@@ -1,5 +1,6 @@
 import { CircleAlert, CircleCheck, Clock } from "lucide-react";
 
+import { Fold } from "@/components/fold";
 import { getWhatsApp } from "@/lib/api";
 import { getTranslator } from "@/lib/i18n";
 
@@ -21,10 +22,7 @@ export async function WhatsAppStatus({ number }: { number: string | null }) {
         </span>
       </p>
       <p>{t(`whatsapp.messages.${overall}`)}</p>
-      <details className="rounded-lg border border-border px-4 py-1">
-        <summary className="min-h-11 cursor-pointer py-2.5 font-medium">
-          {t("whatsapp.messages.title")}
-        </summary>
+      <Fold title={t("whatsapp.messages.title")}>
         <p className="mb-3 text-muted-foreground">{t("whatsapp.messages.hint")}</p>
         <ul className="mb-4 flex flex-col gap-3">
           {templates.map(({ name, status }) => {
@@ -44,7 +42,7 @@ export async function WhatsAppStatus({ number }: { number: string | null }) {
             );
           })}
         </ul>
-      </details>
+      </Fold>
     </>
   );
 }
