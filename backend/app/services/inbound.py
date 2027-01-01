@@ -12,6 +12,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.models import DndSuppression, Event, Followup, Lead, Message, Quote, Seller, WaTemplate
+from app.security import decrypt
 from app.services.guards import OPTED_OUT, PAY_STEPS
 from app.services.outbound import cancel_followups
 from app.services.payment_replies import meant, unpaid_invoices
@@ -245,6 +246,60 @@ async def handle_template(db: AsyncSession, field: str, value: Json) -> None:
         )
 
 
+# After these, we may have lost access to the seller's WhatsApp
+ACCESS_CHANGED = {
+    "PARTNER_REMOVED", "PARTNER_APP_UNINSTALLED", "ACCOUNT_OFFBOARDED", "ACCOUNT_DELETED",
+}  # fmt: skip
+
+
+async def sellers_to_check(db: AsyncSession, entry: Json, value: Json) -> list[Job]:
+    """Old deliveries may arrive after the seller has connected again, so the worker checks."""
+    if value.get("event") not in ACCESS_CHANGED:
+        return []
+    info = value.get("waba_info")
+    waba_id = info.get("waba_id") if isinstance(info, dict) else None
+    waba_id = str(waba_id or entry.get("id"))
+    sellers = await db.execute(
+        select(Seller.id, Seller.wa_waba_id).where(Seller.wa_waba_id.is_not(None))
+    )
+    # Encryption gives another text each time, so the database cannot compare them
+    return [("check_whatsapp", str(id)) for id, stored in sellers if decrypt(stored) == waba_id]
+
+
+async def handle_own_message(db: AsyncSession, seller_id: UUID, message: Json) -> None:
+    """The seller wrote to a buyer in the WhatsApp Business app, so the lead is not untouched.
+
+    What they wrote is not stored.
+    """
+    to, sent = message.get("to"), str(message.get("timestamp"))
+    if not isinstance(to, str) or not to.isdigit() or not re.fullmatch(r"[0-9]{9,11}", sent):
+        return
+    leads = await db.scalars(
+        select(Lead)
+        .where(
+            Lead.seller_id == seller_id,
+            Lead.buyer_phone == f"+{to}",
+            Lead.status.not_in(("won", "lost", "spam")),
+        )
+        .order_by(Lead.id)
+        .with_for_update(key_share=True)
+    )
+    for lead in leads.all():
+        last = await db.scalar(
+            select(Event).where(Event.lead_id == lead.id).order_by(Event.id.desc()).limit(1)
+        )
+        # One entry is enough for several messages, and a repeated delivery is older
+        if last and (last.type == "seller_contacted" or last.created_at.timestamp() > int(sent)):
+            continue
+        lead.first_contacted_at = lead.first_contacted_at or func.now()
+        if lead.status in ("new", "scored"):
+            lead.status = "first_sent"
+        payload = {"via": "whatsapp", "app": True}
+        db.add(
+            Event(seller_id=seller_id, lead_id=lead.id, type="seller_contacted", payload=payload)
+        )
+
+
 async def handle_webhook(sessionmaker: async_sessionmaker[AsyncSession], data: Any) -> list[Job]:
     """Commits after each item, so one retry does not have to redo everything.
 
@@ -252,7 +307,7 @@ async def handle_webhook(sessionmaker: async_sessionmaker[AsyncSession], data: A
     """
     jobs: list[Job] = []
     entries = dicts(data.get("entry")) if isinstance(data, dict) else []
-    for change in (c for entry in entries for c in dicts(entry.get("changes"))):
+    for entry, change in ((e, c) for e in entries for c in dicts(e.get("changes"))):
         field, value = change.get("field"), change.get("value")
         if not isinstance(value, dict):
             continue
@@ -260,11 +315,18 @@ async def handle_webhook(sessionmaker: async_sessionmaker[AsyncSession], data: A
             if field in ("message_template_status_update", "template_category_update"):
                 await handle_template(db, field, value)
                 await db.commit()
-            elif field == "messages" and isinstance(value.get("metadata"), dict):
+            elif field == "account_update":
+                jobs += await sellers_to_check(db, entry, value)
+            elif field in ("messages", "smb_message_echoes") and isinstance(
+                value.get("metadata"), dict
+            ):
                 phone_id = str(value["metadata"].get("phone_number_id"))
                 seller_id = await db.scalar(select(Seller.id).where(Seller.wa_phone_id == phone_id))
                 if seller_id is None:
                     continue
+                for message in dicts(value.get("message_echoes")):
+                    await handle_own_message(db, seller_id, message)
+                    await db.commit()
                 for message in dicts(value.get("messages")):
                     job = await handle_reply(db, seller_id, message)
                     await db.commit()

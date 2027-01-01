@@ -5,7 +5,7 @@ from typing import NamedTuple
 from uuid import UUID
 
 from redis.asyncio import Redis
-from sqlalchemy import and_, func, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -23,6 +23,7 @@ from app.models import (
     WebhookInbox,
 )
 from app.services import guards
+from app.services.outbound import CARD_MISSING
 
 LOOK_BACK = timedelta(days=30)
 ASK_AGAIN = timedelta(days=3)  # about a late payment, after the seller has contacted the buyer
@@ -204,6 +205,25 @@ async def calls_for(db: AsyncSession, tasks: list[Task]) -> dict[UUID, Call]:
     return {call.lead_id: call for call in calls}
 
 
+async def card_state(db: AsyncSession, seller_id: UUID) -> str:
+    """Meta only tells us by refusing a message. "unknown" until the first one was sent."""
+    last = await db.scalar(
+        select(Event)
+        .where(
+            Event.seller_id == seller_id,
+            or_(
+                Event.type == "wa_sent",
+                and_(Event.type == "wa_failed", Event.payload["code"].astext == str(CARD_MISSING)),
+            ),
+        )
+        .order_by(Event.id.desc())
+        .limit(1)
+    )
+    if last is None:
+        return "unknown"
+    return "ok" if last.type == "wa_sent" else "needed"
+
+
 async def problem(db: AsyncSession, redis: Redis, seller: Seller) -> str | None:
     """The first thing that stops LeadLocker from working. None if all is well."""
 
@@ -218,6 +238,8 @@ async def problem(db: AsyncSession, redis: Redis, seller: Seller) -> str | None:
         return "whatsapp_setup" if seller.wa_number else "whatsapp"
     if await redis.exists(f"alerting:expired:{seller.id}"):
         return "whatsapp_expired"
+    if await card_state(db, seller.id) == "needed":
+        return "whatsapp_card"
     settings = await db.get(SellerSettings, seller.id)
     if settings and settings.paused:
         return "paused"

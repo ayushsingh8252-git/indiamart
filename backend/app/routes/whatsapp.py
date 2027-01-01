@@ -9,15 +9,17 @@ from redis.exceptions import RedisError
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.exc import IntegrityError
 
+from app.config import Settings
 from app.deps import Config, CurrentSeller, Db, Queue, limit_attempts
-from app.models import Followup, UsageMonthly, WaTemplate
+from app.models import Event, Followup, Seller, UsageMonthly, WaTemplate
 from app.routes.seller import finish_step
-from app.schemas import WhatsAppAccountIn, indian_mobile
+from app.schemas import WhatsAppAccountIn, WhatsAppSignupIn, indian_mobile
 from app.security import encrypt
 from app.services.guards import MONTHLY_BUDGET, this_month
 from app.services.inbound import handle_webhook
 from app.services.templates import TEMPLATES
-from app.services.whatsapp import Account, WhatsAppError
+from app.services.today import card_state
+from app.services.whatsapp import WRONG_PIN, Account, WhatsAppError, pin_for
 
 router = APIRouter()
 log = logging.getLogger("uvicorn.error")
@@ -76,10 +78,42 @@ async def connect_whatsapp(
     except WhatsAppError as exc:
         log.info("WhatsApp details rejected: %s", exc)
         raise HTTPException(400, "wa_try_again" if exc.retry else "wa_rejected") from None
+    set_number(seller, number)
+    await save_account(db, redis, seller, account, "details")
+
+
+@router.post("/onboarding/wa/signup", status_code=204)
+async def sign_up_whatsapp(
+    data: WhatsAppSignupIn,
+    request: Request,
+    seller: CurrentSeller,
+    db: Db,
+    redis: Queue,
+    config: Config,
+) -> None:
+    """The seller has finished Meta's window. Its code works once, for 5 minutes."""
+    await limit_attempts(redis, f"limit:wa:{seller.id}", 10, 15 * 60)
+    pin = pin_for(config.fernet_key, data.phone_id)
+    try:
+        account, number = await request.app.state.whatsapp.sign_up(
+            data.code, data.phone_id, data.waba_ids, pin
+        )
+    except WhatsAppError as exc:
+        log.warning("WhatsApp signup of seller %s failed: %s", seller.id, exc)
+        reason = "wa_pin" if exc.code == WRONG_PIN else "wa_signup_failed"
+        raise HTTPException(400, reason) from None
+    set_number(seller, number)
+    await save_account(db, redis, seller, account, "signup")
+
+
+def set_number(seller: Seller, number: str) -> None:
     try:
         seller.wa_number = indian_mobile(number)
     except ValueError:
         seller.wa_number = number
+
+
+async def save_account(db: Db, redis: Queue, seller: Seller, account: Account, by: str) -> None:
     seller.wa_phone_id = account.phone_id
     seller.wa_waba_id = encrypt(account.waba_id)
     seller.wa_token = encrypt(account.token)
@@ -89,6 +123,7 @@ async def connect_whatsapp(
         await db.flush()
     except IntegrityError:
         raise HTTPException(409, "wa_taken") from None
+    db.add(Event(seller_id=seller_id, type="wa_connected", payload={"by": by}))
     await db.execute(delete(WaTemplate).where(WaTemplate.seller_id == seller_id))
     # Messages that waited for this can go out now
     await db.execute(
@@ -108,8 +143,21 @@ async def connect_whatsapp(
         log.warning("Template set-up not queued; the regular check will do it")
 
 
+def signup_button(config: Settings) -> dict | None:
+    """What the page needs to open Meta's window. None of this is secret."""
+    simulated = config.whatsapp_backend == "mock"
+    if not simulated and not (config.whatsapp_backend == "meta" and config.meta_signup_config_id):
+        return None
+    return {
+        "app_id": config.meta_app_id,
+        "config_id": config.meta_signup_config_id,
+        "version": config.meta_graph_version,
+        "simulated": simulated,
+    }
+
+
 @router.get("/whatsapp")
-async def whatsapp_status(seller: CurrentSeller, db: Db) -> dict:
+async def whatsapp_status(seller: CurrentSeller, db: Db, redis: Queue, config: Config) -> dict:
     rows = await db.execute(
         select(WaTemplate.name, WaTemplate.status, WaTemplate.category).where(
             WaTemplate.seller_id == seller.id
@@ -119,6 +167,9 @@ async def whatsapp_status(seller: CurrentSeller, db: Db) -> dict:
     usage = await db.get(UsageMonthly, (seller.id, this_month(), "whatsapp"))
     return {
         "connected": seller.wa_token is not None,
+        "expired": bool(await redis.exists(f"alerting:expired:{seller.id}")),
+        "card": await card_state(db, seller.id),
+        "signup": signup_button(config),
         "templates": [
             {
                 "name": name,

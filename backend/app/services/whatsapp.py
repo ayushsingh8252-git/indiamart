@@ -1,5 +1,8 @@
 """Talks to WhatsApp. Only services/outbound.py may send, because it applies the guards."""
 
+import asyncio
+import hashlib
+import hmac
 import logging
 import uuid
 from typing import NamedTuple, Protocol
@@ -12,6 +15,9 @@ log = logging.getLogger("arq.worker")
 
 # Meta's codes for "busy, try later"
 RETRY_CODES = {2, 4, 80007, 130429, 131056, 133004}
+WRONG_PIN = 133005
+# httpx logs full addresses, and one of them contains our app secret
+logging.getLogger("httpx").setLevel(logging.WARNING)
 
 
 class WhatsAppError(Exception):
@@ -40,7 +46,16 @@ class RemoteTemplate(NamedTuple):
     category: str
 
 
+def pin_for(secret: str, phone_id: str) -> str:
+    """The number's 6-digit WhatsApp PIN. Worked out again when needed, so it is not stored."""
+    digest = hmac.new(secret.encode(), f"wa-pin:{phone_id}".encode(), hashlib.sha256).digest()
+    return f"{int.from_bytes(digest) % 1_000_000:06}"
+
+
 class WhatsApp(Protocol):
+    async def sign_up(
+        self, code: str, phone_id: str, waba_ids: list[str], pin: str
+    ) -> tuple[Account, str]: ...
     async def connect(self, account: Account) -> str: ...
     async def list_templates(self, account: Account) -> dict[str, RemoteTemplate]: ...
     async def create_template(
@@ -66,9 +81,14 @@ class WhatsApp(Protocol):
 
 class MetaWhatsApp:
     def __init__(
-        self, version: str, app_id: str = "", transport: httpx.AsyncBaseTransport | None = None
+        self,
+        version: str,
+        app_id: str = "",
+        transport: httpx.AsyncBaseTransport | None = None,
+        app_secret: str = "",
     ):
-        self._app_id = app_id
+        self._app_id, self._app_secret = app_id, app_secret
+        self._pause = 0 if transport else 1
         self._http = httpx.AsyncClient(
             base_url=f"https://graph.facebook.com/{version}/", timeout=10, transport=transport
         )
@@ -80,12 +100,13 @@ class MetaWhatsApp:
         self,
         method: str,
         path: str,
-        account: Account,
+        account: Account | None,
         headers: dict[str, str] | None = None,
         repeatable: bool = False,
         **kwargs,
     ) -> dict:
-        headers = {"authorization": f"Bearer {account.token}"} | (headers or {})
+        auth = {"authorization": f"Bearer {account.token}"} if account else {}
+        headers = auth | (headers or {})
         try:
             response = await self._http.request(method, path, headers=headers, **kwargs)
         except (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout):
@@ -106,6 +127,47 @@ class MetaWhatsApp:
             response.status_code == 429 or code in RETRY_CODES or error.get("is_transient") is True
         )
         raise WhatsAppError(code, retry)
+
+    async def sign_up(
+        self, code: str, phone_id: str, waba_ids: list[str], pin: str
+    ) -> tuple[Account, str]:
+        """Finishes what the seller did in Meta's window.
+
+        https://developers.facebook.com/documentation/business-messaging/whatsapp/embedded-signup/onboarding-customers-as-a-tech-provider
+        """
+        secrets = {"client_id": self._app_id, "client_secret": self._app_secret, "code": code}
+        answer = await self._steadily("GET", "oauth/access_token", None, params=secrets)
+        token = answer.get("access_token")
+        if not isinstance(token, str):
+            raise WhatsAppError()
+        for waba_id in waba_ids:
+            account = Account(phone_id, waba_id, token)
+            try:
+                number = await self.connect(account)
+                break
+            except WhatsAppError as exc:
+                error = exc
+        else:
+            raise error
+        state = await self._steadily(
+            "GET", phone_id, account, params={"fields": "is_on_biz_app,platform_type"}
+        )
+        # A number from the WhatsApp Business app is registered, and must not be again
+        if not state.get("is_on_biz_app") and state.get("platform_type") != "CLOUD_API":
+            body = {"messaging_product": "whatsapp", "pin": pin}
+            await self._steadily("POST", f"{phone_id}/register", account, json=body)
+        return account, number
+
+    async def _steadily(self, *args, **kwargs) -> dict:
+        """For steps that may be repeated. The seller should not start over for a short hiccup."""
+        for _ in range(2):
+            try:
+                return await self._call(*args, **kwargs)
+            except WhatsAppError as exc:
+                if not exc.retry:
+                    raise
+            await asyncio.sleep(self._pause)
+        return await self._call(*args, **kwargs)
 
     async def connect(self, account: Account) -> str:
         """Checks that the token controls this number, then asks Meta to send us its messages."""
@@ -239,6 +301,12 @@ class MockWhatsApp:
     async def close(self) -> None:
         pass
 
+    async def sign_up(
+        self, code: str, phone_id: str, waba_ids: list[str], pin: str
+    ) -> tuple[Account, str]:
+        account = Account(phone_id, waba_ids[0], "mock-access-token")
+        return account, await self.connect(account)
+
     async def connect(self, account: Account) -> str:
         return "+91 98765 43210"
 
@@ -283,7 +351,11 @@ class DisabledWhatsApp(MockWhatsApp):
 
 def make_whatsapp(settings: Settings) -> WhatsApp:
     if settings.whatsapp_backend == "meta":
-        return MetaWhatsApp(settings.meta_graph_version, settings.meta_app_id)
+        return MetaWhatsApp(
+            settings.meta_graph_version,
+            settings.meta_app_id,
+            app_secret=settings.meta_app_secret,
+        )
     return MockWhatsApp() if settings.whatsapp_backend == "mock" else DisabledWhatsApp()
 
 

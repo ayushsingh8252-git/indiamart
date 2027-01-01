@@ -25,6 +25,8 @@ const ERRORS: Record<string, MessageKey> = {
   wa_rejected: "error.wa_rejected",
   wa_try_again: "error.connect",
   wa_taken: "error.wa_taken",
+  wa_pin: "error.wa_pin",
+  wa_signup_failed: "error.wa_signup_failed",
   catalogue_text: "error.catalogue_text",
   no_such_lead: "error.no_such_lead",
   nothing_to_send: "error.nothing_to_send",
@@ -135,6 +137,20 @@ export async function connectWhatsApp(_: FormState, form: FormData): Promise<For
   const trimmed = Object.fromEntries(Object.entries(details).map(([k, v]) => [k, v.trim()]));
   const { error } = await send("/onboarding/wa/connect", trimmed);
   if (error) return { error };
+  redirect("/onboarding/wa"); // stay here to show the approval status
+}
+
+/** Called by the button once Meta's window is finished. */
+export async function signUpWhatsApp(details: {
+  code: string;
+  phone_id: string;
+  waba_ids: string[];
+}): Promise<FormState> {
+  // Several calls to Meta, each repeated if Meta is busy
+  const { error } = await send("/onboarding/wa/signup", details, 60_000);
+  // The code works only once, so "check what you filled in" would not help
+  if (error) return { error: error === "error.invalid" ? "error.wa_signup_failed" : error };
+  revalidatePath("/", "layout");
   redirect("/onboarding/wa"); // stay here to show the approval status
 }
 

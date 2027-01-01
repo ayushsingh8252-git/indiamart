@@ -158,7 +158,8 @@ async def due_now(ctx):
 
 
 async def event_types():
-    return [e.type for e in await rows(Event)]
+    """Without the connection itself, which the fixture makes."""
+    return [e.type for e in await rows(Event) if e.type != "wa_connected"]
 
 
 # --- The whole path

@@ -101,6 +101,16 @@ class WhatsAppAccountIn(BaseModel):
     wa_token: str = Field(pattern=r"^[A-Za-z0-9._|-]{10,1000}$")
 
 
+class WhatsAppSignupIn(BaseModel):
+    """What Meta's window hands to the page. Digits only, as above."""
+
+    code: str = Field(min_length=1, max_length=4000)
+    phone_id: str = Field(pattern=r"^[0-9]{5,30}$")
+    waba_ids: list[Annotated[str, Field(pattern=r"^[0-9]{5,30}$")]] = Field(
+        min_length=1, max_length=5
+    )
+
+
 class CatalogueIn(BaseModel):
     catalogue_text: Annotated[
         str, StringConstraints(strip_whitespace=True, min_length=1, max_length=20_000)

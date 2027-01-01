@@ -4,6 +4,8 @@ import { notFound } from "next/navigation";
 
 import { connectWhatsApp, nextStep, saveCatalogue, saveWhatsApp } from "@/app/actions";
 import { ActionForm } from "@/components/action-form";
+import { ConnectButton } from "@/components/connect-button";
+import { ConnectWhatsApp, PaymentCard } from "@/components/connect-whatsapp";
 import { ConnectionTest } from "@/components/connection-test";
 import { CopyField } from "@/components/copy-field";
 import { HelpLink } from "@/components/help-link";
@@ -37,7 +39,8 @@ async function StepForm({ step, seller }: { step: Step; seller: Seller }) {
     );
   }
   if (step === "wa") {
-    const { connected } = await getWhatsApp();
+    const { connected, expired, card, signup } = await getWhatsApp();
+    const again = expired && signup !== null;
     const numberForm = (variant?: "secondary") => (
       <ActionForm action={saveWhatsApp} submit="whatsapp.request" variant={variant}>
         <Field label={t("onboarding.wa.number")} hint={t("onboarding.wa.hint")}>
@@ -53,9 +56,11 @@ async function StepForm({ step, seller }: { step: Step; seller: Seller }) {
     );
     return (
       <>
-        {connected ? (
+        {signup && (!connected || again) && <ConnectWhatsApp signup={signup} again={again} />}
+        {again ? null : connected ? (
           <>
             <WhatsAppStatus number={seller.wa_number} />
+            {card !== "ok" && <PaymentCard needed={card === "needed"} />}
             <ActionForm action={nextStep} submit="onboarding.continue">
               <input type="hidden" name="step" value="wa" />
             </ActionForm>
@@ -77,8 +82,21 @@ async function StepForm({ step, seller }: { step: Step; seller: Seller }) {
               <div className="mt-2 mb-4">{numberForm("secondary")}</div>
             </details>
           </>
+        ) : signup ? (
+          <details className={folded}>
+            <summary className={summary}>{t("whatsapp.help")}</summary>
+            <div className="mt-2 mb-4">{numberForm("secondary")}</div>
+          </details>
         ) : (
           numberForm()
+        )}
+        {signup && connected && !again && (
+          <details className={folded}>
+            <summary className={summary}>{t("whatsapp.other_number")}</summary>
+            <div className="mt-2 mb-4">
+              <ConnectButton signup={signup} variant="secondary" />
+            </div>
+          </details>
         )}
         <details className={folded}>
           <summary className={summary}>

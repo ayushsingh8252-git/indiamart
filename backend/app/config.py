@@ -42,6 +42,8 @@ class Settings(BaseSettings):
     meta_app_id: str = Field(default="", pattern=r"^\d*$")  # to upload the sample PDF
     meta_app_secret: str = ""
     meta_verify_token: str = ""
+    # The "Connect WhatsApp" button: a Facebook Login for Business configuration
+    meta_signup_config_id: str = Field(default="", pattern=r"^\d*$")
     # LeadLocker's own WhatsApp number, which alerts sellers. Without it, alerts go by email
     platform_wa_phone_id: str = ""
     platform_wa_waba_id: str = ""

@@ -32,6 +32,18 @@ Where the spec was unclear, outdated or in conflict, this is what we do instead.
 | 9 | When to call | Changed in step 3: 4 hours after the first message with no reply |
 | 12 | Landing page | "17 of 40" is shown as an example. "Works with" is plain text, with no logos until permission is given |
 
+## Step 5 after Phase 9: one-button WhatsApp
+
+- **Meta's Embedded Signup, version 5.** Sellers can keep the WhatsApp Business app on their phone. The same button also works for a new number.
+- **The button needs `META_SIGNUP_CONFIG_ID`.** Without it, sellers see "Set it up for me" as before. That way stays, folded, as help.
+- **Said before the tap, not after:** WhatsApp switches off broadcast lists and disappearing messages, and logs the computer out once.
+- **We do not ask for old chats or contacts.** Meta offers them for 24 hours; LeadLocker does not need them, and they are private.
+- **The WhatsApp PIN** of a new number is calculated from `FERNET_KEY` and the number's ID instead of stored, so there is no new column.
+- **The payment card:** Meta bills each seller directly. It only tells us about a missing card by refusing a message, so the screen asks for the card until the first message has gone out. A refused message waits up to 24 hours for it.
+- **The seller disconnects in WhatsApp:** Meta's notice may be old, so the worker tries the connection first. Only if Meta refuses it is the connection deleted and the seller told.
+- **Messages the seller writes on the phone** count as contact, like tapping "WhatsApp" in LeadLocker. The text is not stored, and planned reminders go on until the buyer answers.
+- **Nothing changes in the database.**
+
 ## Step 4 after Phase 9: Sarvam
 
 - **Locked by a date.** `VOICE_BACKEND=sarvam` alone only reaches the numbers in `VOICE_TEST_NUMBERS`. Buyers can be called once `VOICE_DECLARED_ON` holds the day the operator confirmed the declaration.

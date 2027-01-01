@@ -53,6 +53,7 @@ log = logging.getLogger("arq.worker")
 ACTIVE = text("status = 'scheduled' AND invoice_id IS NULL")
 RETRY_IN = timedelta(minutes=5)
 TOKEN_EXPIRED = 190
+CARD_MISSING = 131042  # the seller must add a payment card at Meta
 RETRY_AFTER_EXPIRY = timedelta(minutes=30)
 RETRY_FOR = timedelta(hours=24)
 
@@ -273,11 +274,17 @@ async def deliver(
                 still_wanted = invoice.status == "unpaid" and not await wrote_since(
                     db, lead, followup
                 )
-            may_retry = error.retry or expired  # wait for the seller to connect again
+            no_card = error.code == CARD_MISSING
+            may_retry = error.retry or expired or no_card  # wait until the seller has fixed it
             if may_retry and guards.waited(followup) < RETRY_FOR and still_wanted:
                 followup.status = "scheduled"
                 followup.sent_at = None
-                followup.due_at = func.now() + (RETRY_AFTER_EXPIRY if expired else RETRY_IN)
+                followup.due_at = func.now() + (
+                    RETRY_AFTER_EXPIRY if expired or no_card else RETRY_IN
+                )
+                if no_card:
+                    payload = {"kind": followup.kind, "code": error.code, "retry": True}
+                    db.add(Event(**ids, type="wa_failed", payload=payload))
             else:
                 followup.status = "failed"
                 followup.cancelled_reason = f"meta_{error.code or 'no_answer'}"

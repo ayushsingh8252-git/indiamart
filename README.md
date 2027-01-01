@@ -93,7 +93,7 @@ The real IndiaMART needs a public `https://` address, so it cannot reach your co
 
 With `WHATSAPP_BACKEND=mock` (the local default) nothing is really sent.
 
-1. In the WhatsApp step, open "I have my WhatsApp details from Meta". Enter any digits for the two IDs and any 10+ letters for the token.
+1. In the WhatsApp step, press "Connect WhatsApp". In this mode it does not open Facebook and pretends to connect a number.
 2. Send a test lead as above. The reply is stored as if it had been sent.
 3. Pretend the buyer answered:
 
@@ -103,7 +103,7 @@ With `WHATSAPP_BACKEND=mock` (the local default) nothing is really sent.
 
 ## When a seller asks for WhatsApp
 
-Sellers only enter their number and tap "Set it up for me". Put your own address in `OWNER_EMAIL` to be told by email (this needs an email provider; locally the email appears in the worker log). The IDs and token go under "I have my WhatsApp details from Meta" in that seller's account.
+With the "Connect WhatsApp" button ([docs/meta_setup.md](docs/meta_setup.md)), sellers connect it themselves. Without it, or if they want help, they enter their number and tap "Set it up for me". Put your own address in `OWNER_EMAIL` to be told by email (this needs an email provider; locally the email appears in the worker log). The IDs and token go under "I have my WhatsApp details from Meta" in that seller's account.
 
 ## Turn on AI scoring
 
@@ -113,7 +113,7 @@ Phone numbers and email addresses are removed from a buyer's text before it is s
 
 ## Use the real WhatsApp
 
-Not tested against Meta yet. You need a Meta app, a verified business and a public `https://` address.
+Not tested against Meta yet. You need a Meta app, a verified business and a public `https://` address. The whole way, including the button for sellers, is in [docs/meta_setup.md](docs/meta_setup.md). In short:
 
 1. In `.env`, set `WHATSAPP_BACKEND=meta`, `META_APP_ID`, `META_APP_SECRET` and `META_VERIFY_TOKEN` (any random text).
 2. In the Meta app's WhatsApp webhook settings, enter `https://YOUR-DOMAIN/webhooks/whatsapp` and the same verify token.
@@ -166,6 +166,7 @@ On a server, set `BUILD_TARGET=prod` in `.env` to leave out the tests and test t
 - `backend/migrations/`: database changes
 - `frontend/app/`, `frontend/components/`: pages and components
 - `frontend/i18n/`: all user-facing text, English and Hindi. The build fails if Hindi is missing a key
+- `docs/meta_setup.md`: the real WhatsApp, and the button with which sellers connect it
 - `docs/sarvam_setup.md`: real AI calls through Sarvam
 - `docs/dlt_setup.md`: what to do before AI calls may reach real buyers
 - `DECISIONS.md`: choices made where the spec was unclear, wrong or in conflict

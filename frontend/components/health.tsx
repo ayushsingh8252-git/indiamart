@@ -12,6 +12,7 @@ const FIX: Partial<Record<Problem, string>> = {
   indiamart_quiet: "/onboarding/im",
   whatsapp: "/onboarding/wa",
   whatsapp_expired: "/onboarding/wa",
+  whatsapp_card: "/onboarding/wa",
 };
 
 /** One line that says whether LeadLocker is working, or what to do about it. */

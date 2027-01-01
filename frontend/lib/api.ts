@@ -217,6 +217,7 @@ export type Task = {
 
 export type Problem =
   | "indiamart" | "indiamart_quiet" | "whatsapp" | "whatsapp_setup" | "whatsapp_expired"
+  | "whatsapp_card"
   | "whatsapp_waiting" | "rejected" | "paused" | "budget";
 
 export const getToday = (everything: boolean) =>
@@ -285,6 +286,10 @@ export const getInvoice = (id: string) =>
 
 export type WhatsApp = {
   connected: boolean;
+  expired: boolean;
+  /** Meta needs the seller's payment card. "unknown" until the first message was sent. */
+  card: "ok" | "needed" | "unknown";
+  signup: { app_id: string; config_id: string; version: string; simulated: boolean } | null;
   templates: {
     name:
       | "first_reply" | "first_reply_price" | "followup_1" | "followup_2" | "quote_d2"

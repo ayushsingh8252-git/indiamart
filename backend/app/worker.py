@@ -11,7 +11,7 @@ from app.config import get_settings
 from app.db import make_engine, make_sessionmaker
 from app.email import make_email_sender
 from app.intake import process_payload
-from app.models import AuthToken, Followup, Lead, Seller, WaTemplate, WebhookInbox
+from app.models import AuthToken, Event, Followup, Lead, Seller, WaTemplate, WebhookInbox
 from app.security import sha256
 from app.services.alerts import (
     Channels,
@@ -35,9 +35,9 @@ from app.services.lead_scoring import score_lead
 from app.services.llm import make_llm
 from app.services.outbound import deliver
 from app.services.payment_replies import read_reply, unread_replies
-from app.services.templates import TEMPLATES, sync_templates
+from app.services.templates import TEMPLATES, account_for, sync_templates
 from app.services.voice import make_voice
-from app.services.whatsapp import make_whatsapp, platform_account
+from app.services.whatsapp import WhatsAppError, make_whatsapp, platform_account
 
 log = logging.getLogger("arq.worker")
 # Each call keeps one of the worker's jobs busy for up to three minutes
@@ -125,6 +125,30 @@ async def send_followup(ctx: dict, followup_id: str) -> None:
     result = await deliver(ctx["sessionmaker"], ctx["whatsapp"], UUID(followup_id))
     if result.expired_seller:
         await alert_whatsapp_expired(channels(ctx), result.expired_seller)
+
+
+async def check_whatsapp(ctx: dict, seller_id: str) -> None:
+    """Meta says that our access to this seller's WhatsApp may have ended."""
+    async with ctx["sessionmaker"]() as db:
+        seller = await db.get(Seller, UUID(seller_id))
+        account = account_for(seller) if seller else None
+    if account is None:
+        return
+    try:
+        await ctx["whatsapp"].connect(account)
+        return
+    except WhatsAppError as exc:
+        if exc.retry or exc.code is None:  # Meta is busy; a failed message will show it later
+            log.warning("Could not check WhatsApp of seller %s: %s", seller_id, exc)
+            return
+    async with ctx["sessionmaker"]() as db:
+        seller = await db.get(Seller, UUID(seller_id), with_for_update=True)
+        if seller is None or account_for(seller) != account:  # connected again meanwhile
+            return
+        seller.wa_phone_id = seller.wa_waba_id = seller.wa_token = seller.wa_number = None
+        db.add(Event(seller_id=seller.id, type="wa_disconnected"))
+        await db.commit()
+    await alert_whatsapp_expired(channels(ctx), UUID(seller_id))
 
 
 def channels(ctx: dict) -> Channels:
@@ -366,6 +390,7 @@ class WorkerSettings:
         call_lead,
         read_call,
         tell_owner_calls_stopped,
+        check_whatsapp,
         alert_seller_of_call,
         sync_seller_templates,
     ]
